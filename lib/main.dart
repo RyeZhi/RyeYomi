@@ -1,0 +1,184 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'engine/comic_source_manager.dart';
+import 'engine/download_manager.dart';
+import 'engine/library_store.dart';
+import 'pages/explore_page.dart';
+import 'pages/local_page.dart';
+import 'pages/my_page.dart';
+import 'pages/shelf_page.dart';
+import 'theme/archive_icons.dart';
+import 'theme/archive_motion.dart';
+import 'theme/archive_theme.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  final store = await LibraryStore.load();
+  unawaited(ComicSourceManager.instance.init());
+  unawaited(DownloadManager.instance.init());
+  runApp(RyeYomiApp(store: store));
+}
+
+class RyeYomiApp extends StatelessWidget {
+  const RyeYomiApp({super.key, required this.store});
+
+  final LibraryStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final platformBrightness =
+            WidgetsBinding.instance.platformDispatcher.platformBrightness;
+        final resolvedBrightness = switch (store.themeMode) {
+          ThemeMode.light => Brightness.light,
+          ThemeMode.dark => Brightness.dark,
+          ThemeMode.system => platformBrightness,
+        };
+        SystemChrome.setSystemUIOverlayStyle(
+          archiveSystemUiStyle(resolvedBrightness),
+        );
+        return MaterialApp(
+          title: 'RyeYomi',
+          debugShowCheckedModeBanner: false,
+          themeMode: store.themeMode,
+          theme: buildArchiveTheme(Brightness.light, preset: store.palette),
+          darkTheme: buildArchiveTheme(Brightness.dark, preset: store.palette),
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [
+            Locale('zh', 'CN'),
+            Locale('en', 'US'),
+          ],
+          home: _MainShell(store: store),
+        );
+      },
+    );
+  }
+}
+
+class _MainShell extends StatefulWidget {
+  const _MainShell({required this.store});
+
+  final LibraryStore store;
+
+  @override
+  State<_MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<_MainShell> {
+  static const _nativeChannel = MethodChannel('org.wenkucomic/reader_native');
+  final GlobalKey<ExplorePageState> _exploreKey = GlobalKey<ExplorePageState>();
+  final GlobalKey<ShelfPageState> _shelfKey = GlobalKey<ShelfPageState>();
+  final GlobalKey<LocalPageState> _localKey = GlobalKey<LocalPageState>();
+
+  // Exact Wenku8 4-tab layout: 发现(0) / 书架(1) / 本地(2) / 我的(3)
+  int _index = 0;
+  DateTime? _lastBackPress;
+
+  static const _dockItems = [
+    WenkuGlassDockItem(label: '发现', symbol: ArchiveSymbol.discover),
+    WenkuGlassDockItem(label: '书架', symbol: ArchiveSymbol.shelf),
+    WenkuGlassDockItem(label: '本地', symbol: ArchiveSymbol.folder),
+    WenkuGlassDockItem(label: '我的', symbol: ArchiveSymbol.profile),
+  ];
+
+  Future<void> _handleBackPress() async {
+    if (_index == 0 && (_exploreKey.currentState?.handleBackPress() ?? false)) {
+      return;
+    }
+    if (_index == 1 && (_shelfKey.currentState?.handleBackPress() ?? false)) {
+      return;
+    }
+    if (_index == 2 && (_localKey.currentState?.handleBackPress() ?? false)) {
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastBackPress == null ||
+        now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
+      _lastBackPress = now;
+      WenkuHaptics.tap();
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 2),
+          content: Text('再按一次返回键退至后台'),
+        ),
+      );
+      return;
+    }
+    _lastBackPress = null;
+    if (mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    }
+    try {
+      await _nativeChannel.invokeMethod('moveTaskToBack');
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleBackPress();
+        }
+      },
+      child: Scaffold(
+        extendBody: true,
+        body: ArchiveBlueprintBackground(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ArchiveTabHost(
+                index: _index,
+                children: [
+                  ExplorePage(key: _exploreKey, store: widget.store),
+                  ShelfPage(
+                    key: _shelfKey,
+                    store: widget.store,
+                    onGoExplore: () => setState(() => _index = 0),
+                    onGoLocal: () => setState(() => _index = 2),
+                  ),
+                  LocalPage(key: _localKey, store: widget.store),
+                  MyPage(store: widget.store),
+                ],
+              ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: WenkuGlassDock(
+                  items: _dockItems,
+                  selectedIndex: _index,
+                  onSelected: (next) {
+                    if (_index != next) {
+                      if (_index == 0) {
+                        _exploreKey.currentState?.exitSearchIfActive();
+                      } else if (_index == 1) {
+                        _shelfKey.currentState?.exitSearchIfActive();
+                      } else if (_index == 2) {
+                        _localKey.currentState?.exitSearchIfActive();
+                      }
+                    }
+                    setState(() => _index = next);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

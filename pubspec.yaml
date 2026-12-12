@@ -1,0 +1,57 @@
+name: wenku_comic
+description: "文库美学跨源漫画阅读器（支持 Venera JS 漫画源与本地 CBZ/ZIP 漫画）。"
+publish_to: 'none'
+version: 0.8.3+27
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  shared_preferences: ^2.5.5
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  archive: ^4.5.2
+  dio: ^5.9.2
+  html: ^0.15.6
+  crypto: ^3.0.6
+  pointycastle: ^4.0.0
+  enough_convert: ^1.6.0
+  uuid: ^4.5.1
+  file_selector: ^1.1.0
+  url_launcher: ^6.3.3
+  flutter_qjs:
+    git:
+      url: https://github.com/venera-app/flutter_qjs
+      ref: 8feae95df7fb00455df129ad7a0dfec1d0e8d8e4
+  liquid_glass_easy:
+    path: third_party/liquid_glass_easy
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/init.js
+    - assets/logo.jpg
+  fonts:
+    - family: ReadingDisplay
+      fonts:
+        - asset: assets/fonts/ReadingDisplay-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/ReadingDisplay-Bold.ttf
+          weight: 700
+    - family: ReadingSerifDisplay
+      fonts:
+        - asset: assets/fonts/ReadingSerifDisplay-Bold.ttf
+          weight: 700
+  shaders:
+    - shaders/continuous_blur.frag
+    - shaders/analytic_glass.frag
