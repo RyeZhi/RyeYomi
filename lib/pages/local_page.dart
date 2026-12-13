@@ -18,7 +18,8 @@ import 'comic_reader_page.dart';
 enum _LocalSort {
   recent('最近阅读'),
   title('按书名'),
-  pages('按总页数');
+  pages('按总页数'),
+  custom('自定义排序');
 
   const _LocalSort(this.label);
   final String label;
@@ -73,12 +74,16 @@ class LocalPage extends StatefulWidget {
 class LocalPageState extends State<LocalPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
-  _LocalSort _sort = _LocalSort.recent;
   _LocalFilter _filter = _LocalFilter.all;
   bool _gridLayout = false;
   bool _searchOpen = false;
   bool _importing = false;
   String _importStatus = '';
+
+  _LocalSort get _sort => _LocalSort.values.firstWhere(
+        (s) => s.name == widget.store.localSortMode,
+        orElse: () => _LocalSort.recent,
+      );
 
   bool handleBackPress() {
     if (!_searchOpen) return false;
@@ -411,9 +416,9 @@ class LocalPageState extends State<LocalPage> {
                             WenkuHaptics.tap();
                             Navigator.pop(ctx);
                             widget.store.setShowLocalShelf3d(draftShowShelf3d);
+                            widget.store.setLocalSortMode(draftSort.name);
                             setState(() {
                               _filter = draftFilter;
-                              _sort = draftSort;
                             });
                           },
                           style: FilledButton.styleFrom(
@@ -493,20 +498,74 @@ class LocalPageState extends State<LocalPage> {
       };
     }).toList();
 
-    switch (_sort) {
-      case _LocalSort.recent:
-        filtered.sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
-      case _LocalSort.title:
-        filtered.sort((a, b) => a.comic.title.compareTo(b.comic.title));
-      case _LocalSort.pages:
-        filtered.sort((a, b) => b.totalPages.compareTo(a.totalPages));
+    int compareEntries(_LocalEntry a, _LocalEntry b) {
+      final pa = widget.store.isLocalPinned(a.comic.uniqueKey);
+      final pb = widget.store.isLocalPinned(b.comic.uniqueKey);
+      if (pa != pb) return pa ? -1 : 1;
+      return switch (_sort) {
+        _LocalSort.recent => b.updatedAtMs.compareTo(a.updatedAtMs),
+        _LocalSort.title => a.comic.title.compareTo(b.comic.title),
+        _LocalSort.pages => b.totalPages.compareTo(a.totalPages),
+        _LocalSort.custom => () {
+            final customOrder = widget.store.localCustomOrder;
+            final ia = customOrder.indexOf(a.comic.uniqueKey);
+            final ib = customOrder.indexOf(b.comic.uniqueKey);
+            final ra = ia < 0 ? 1 << 20 : ia;
+            final rb = ib < 0 ? 1 << 20 : ib;
+            if (ra != rb) return ra.compareTo(rb);
+            return b.updatedAtMs.compareTo(a.updatedAtMs);
+          }(),
+      };
     }
 
-    final listCap = _gridLayout ? (4 * widget.store.gridColumns - 1) : 10;
-    final visibleFiltered = filtered.take(listCap).toList();
-    void openAllLocalComics() {
-      final entries = [
-        for (final entry in filtered)
+    filtered.sort(compareEntries);
+
+    List<AllComicEntry> buildAllLocalEntries() {
+      final latestImported =
+          widget.store.shelfRecords.where((r) => r.comic.isLocal).toList();
+      final latestDownloaded = DownloadManager.instance.downloadedComics;
+      final latestAll = <_LocalEntry>[
+        for (final rec in latestImported)
+          _LocalEntry(
+            comic: rec.comic,
+            subtitle: rec.totalPages > 0
+                ? '本地漫画 · 第 ${rec.lastPageIndex + 1} / ${rec.totalPages} 页'
+                : '本地漫画',
+            updatedAtMs: rec.updatedAtMs,
+            totalPages: rec.totalPages,
+            lastPageIndex: rec.lastPageIndex,
+            importedRecord: rec,
+          ),
+        for (final dc in latestDownloaded)
+          () {
+            final hist = widget.store.historyFor(dc.comic.uniqueKey);
+            return _LocalEntry(
+              comic: dc.toOfflineSummary(),
+              subtitle:
+                  '离线下载 · 共 ${dc.chapters.length} 话 (${dc.totalPages} 页)',
+              updatedAtMs: hist?.updatedAtMs ?? dc.updatedAtMs,
+              totalPages: dc.totalPages,
+              lastPageIndex: hist?.lastPageIndex ?? 0,
+              downloadedComic: dc,
+            );
+          }(),
+      ];
+      final latestFiltered = latestAll.where((e) {
+        if (query.isNotEmpty &&
+            !e.comic.title.toLowerCase().contains(query)) {
+          return false;
+        }
+        return switch (_filter) {
+          _LocalFilter.all => true,
+          _LocalFilter.imported => !e.isDownloaded,
+          _LocalFilter.downloaded => e.isDownloaded,
+          _LocalFilter.reading => e.lastPageIndex > 0,
+          _LocalFilter.unread => e.lastPageIndex == 0,
+        };
+      }).toList()
+        ..sort(compareEntries);
+      return [
+        for (final entry in latestFiltered)
           AllComicEntry(
             comic: entry.comic,
             subtitleOverride: entry.subtitle,
@@ -515,20 +574,31 @@ class LocalPageState extends State<LocalPage> {
                 : (entry.totalPages > 0
                     ? '${entry.lastPageIndex + 1}/${entry.totalPages} 页'
                     : null),
+            isDownloadedLocal: entry.isDownloaded,
             onTap: () => _openEntry(entry),
             onLongPress: () => _confirmDeleteEntry(entry),
           ),
       ];
+    }
+
+    final listCap = _gridLayout ? (4 * widget.store.gridColumns - 1) : 10;
+    final visibleFiltered = filtered.take(listCap).toList();
+    void openAllLocalComics() {
       Navigator.of(context).push(
         archiveRoute(
           AllComicsSubPage(
             title: '全部书籍',
             code: 'LOCAL / ALL VOLUMES',
             store: widget.store,
-            initialEntries: entries,
+            initialEntries: buildAllLocalEntries(),
             initialGridLayout: _gridLayout,
             showSource: true,
             heroPrefix: 'local_all',
+            manageScope: AllComicsManageScope.local,
+            entriesBuilder: buildAllLocalEntries,
+            onCustomSortApplied: () {
+              widget.store.setLocalSortMode(_LocalSort.custom.name);
+            },
           ),
         ),
       );

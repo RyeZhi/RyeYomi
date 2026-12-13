@@ -9,8 +9,11 @@
 </p>
 
 <p align="center">
-  <img alt="Platform" src="https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-191919?style=flat-square" />
-  <img alt="Flutter" src="https://img.shields.io/badge/Flutter-3.x-2B3A42?style=flat-square" />
+  <a href="https://github.com/RyeZhi/RyeYomi/releases/latest">
+    <img alt="Release" src="https://img.shields.io/badge/Release-v0.9.0-191919?style=flat-square" />
+  </a>
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-2B3A42?style=flat-square" />
+  <img alt="Flutter" src="https://img.shields.io/badge/Flutter-3.x-3D5A80?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-4A5859?style=flat-square" />
 </p>
 
@@ -44,6 +47,7 @@
 - **暖纸 / 深炭双主题 + 4 套调色盘**（经典水墨、青瓷茶绿、群青夜蓝、赭石陶土）
 - **3D 抽屉式立体书架**：自定义 `RenderBox` 等距斜投影 + 零回弹磁吸物理，发现 / 书架 / 本地三页均支持独立开关与状态记忆（上限 20 本）
 - **极简归档排版**：单列编辑列表（上限 10 本预览）与固定三列网格（上限 4 行预览），底部无缝融入「全部书籍」二级全量浏览页
+- **全部书籍管理与自定义排序**：书架与本地页均支持自定义排序（长按拖拽调序）、置顶/取消置顶、批量重置进度、书架按源筛选、本地批量导出 `.cbz`，以及带逐本勾选核对清单的批量清理确认
 - **防误触交互**：三页搜索支持返回键退出、切 Tab 自动退出与输入态外侧点击拦截；根界面双击返回键退至后台静默保活
 
 ### 漫画源引擎（Venera `.js` 兼容）
@@ -51,14 +55,15 @@
 - 完整支持 4 种发现页类型（`singlePageWithMultiPart` / `multiPartPage` / `multiPageComicList` / `mixed`）、完整分类目录与二级条件筛选
 - 支持 URL 导入、本地 `.js` 文件导入、源码粘贴、索引仓库多选/全选/反选批量导入与 SemVer 版本更新检查
 - 支持**漫画源长按拖拽排序**、**启动自动恢复上次使用的漫画源**与**单源专属设置页**（线路/域名/语言/自建服配置）
+- 支持**单本与批量跨源换源**：并发匹配其他已装源并自动继承话数/页码进度与置顶排序位；批量换源提供核对清单与候选切换，未匹配书籍自动跳过并原样保留
 
 ### 阅读器与离线能力
 - **条漫（从上至下）/ 日漫（从右至左）/ 普通（从左至右）** 三种模式
-- **双指捏合（1.0×～4.0×）与双击局部放大（2.2×）**，缩放态自动锁定外层翻页/滚动避免手势冲突
+- **双指捏合（1.0×～4.0×）与双击平滑缩放（2.2×）**，缩放态自动锁定外层翻页/滚动避免手势冲突
 - **条漫防跳页引擎**：每页真实尺寸缓存 + 上方视口同帧偏移锚定（scroll-anchoring）+ 精确到页的「继续阅读」恢复
 - **归档主题阅读菜单**：屏幕方向、阅读方向、3 种页面缩放、开页位置、自动翻页（1–30s）、原生屏幕常亮、时钟/进度/原生电量、页面间隔、原生音量键翻页、挖孔屏无黑边全屏沉浸、原生硬件窗口亮度
-- **离线下载 & 本地漫画**：单队列串行 FIFO 下载、MD5 无碰撞目录、原子写盘、断网自动降级离线目录、无损导出 `.cbz`、本地 `CBZ / ZIP` 导入、20 MB 封面 LRU 磁盘缓存
-- **数据备份**：独立全量阅读历史 + 手动精确页码书签，支持 Android SAF `.json` 文件与剪贴板一键备份恢复
+- **离线下载 & 本地漫画**：单队列串行 FIFO 下载、MD5 无碰撞目录、原子写盘、断网自动降级离线目录、无损导出 `.cbz`（支持单本与批量）、本地 `CBZ / ZIP` 导入、20 MB 封面 LRU 磁盘缓存
+- **全量数据备份与静默更新**：JSON 备份完整覆盖书架、已安装 `.js` 漫画源（含源码、排序、默认源与单源设置，不含 Cookie）、书签、历史、置顶/自定义排序与累计已读页数；内置 24 小时冷却的后台静默更新检测（离线无打扰，支持关于页手动检查）
 
 ---
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../engine/comic_source_manager.dart';
 import '../engine/library_store.dart';
+import '../engine/update_checker.dart';
 import '../theme/archive_icons.dart';
 import '../theme/archive_motion.dart';
 import '../theme/archive_theme.dart';
@@ -124,10 +125,10 @@ class MyPage extends StatelessWidget {
               const SizedBox(height: 14),
               FeatureEntry(
                 title: '关于',
-                subtitle: '版本 0.8.3',
+                subtitle: '版本 $kAppVersion',
                 symbol: ArchiveSymbol.info,
                 onTap: () => Navigator.of(context).push(
-                  archiveRoute(const AboutSubPage()),
+                  archiveRoute(AboutSubPage(store: store)),
                 ),
               ),
             ],

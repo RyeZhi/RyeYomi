@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'engine/comic_source_manager.dart';
 import 'engine/download_manager.dart';
 import 'engine/library_store.dart';
+import 'engine/update_checker.dart';
 import 'pages/explore_page.dart';
 import 'pages/local_page.dart';
 import 'pages/my_page.dart';
@@ -84,6 +85,16 @@ class _MainShellState extends State<_MainShell> {
   // Exact Wenku8 4-tab layout: 发现(0) / 书架(1) / 本地(2) / 我的(3)
   int _index = 0;
   DateTime? _lastBackPress;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(UpdateChecker.checkSilentlyIfDue(context, widget.store));
+      }
+    });
+  }
 
   static const _dockItems = [
     WenkuGlassDockItem(label: '发现', symbol: ArchiveSymbol.discover),

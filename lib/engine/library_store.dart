@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/archive_theme.dart';
 import 'comic_models.dart';
+import 'comic_source_manager.dart';
 import 'local_comic_manager.dart';
 
 class LibraryStore extends ChangeNotifier {
@@ -22,6 +23,18 @@ class LibraryStore extends ChangeNotifier {
   static const _kShowExploreShelf3d = 'wc_show_explore_shelf3d_v1';
   static const _kShowShelfShelf3d = 'wc_show_shelf_shelf3d_v1';
   static const _kShowLocalShelf3d = 'wc_show_local_shelf3d_v1';
+
+  // Pins, custom sort order, and update checker preferences
+  static const _kPinnedShelfKeys = 'wc_pinned_shelf_keys_v1';
+  static const _kPinnedLocalKeys = 'wc_pinned_local_keys_v1';
+  static const _kShelfCustomOrder = 'wc_shelf_custom_order_v1';
+  static const _kLocalCustomOrder = 'wc_local_custom_order_v1';
+  static const _kAutoCheckUpdate = 'wc_auto_check_update_v1';
+  static const _kLastUpdateCheckMs = 'wc_last_update_check_ms_v1';
+  static const _kIgnoredUpdateVersion = 'wc_ignored_update_version_v1';
+  static const _kShelfSortMode = 'wc_shelf_sort_mode_v1';
+  static const _kLocalSortMode = 'wc_local_sort_mode_v1';
+  static const _kTotalPagesRead = 'wc_total_pages_read_v1';
 
   // Reader menu preferences
   static const _kReaderOrientation = 'wc_reader_orientation';
@@ -51,6 +64,18 @@ class LibraryStore extends ChangeNotifier {
   bool _showShelfShelf3d = true;
   bool _showLocalShelf3d = true;
 
+  final Set<String> _pinnedShelfKeys = {};
+  final Set<String> _pinnedLocalKeys = {};
+  final List<String> _shelfCustomOrder = [];
+  final List<String> _localCustomOrder = [];
+
+  bool _autoCheckUpdate = true;
+  int _lastUpdateCheckMs = 0;
+  String _ignoredUpdateVersion = '';
+  String _shelfSortMode = 'recent';
+  String _localSortMode = 'recent';
+  int _totalPagesRead = 0;
+
   ReaderOrientationMode _readerOrientation = ReaderOrientationMode.system;
   ReaderScaleMode _readerScale = ReaderScaleMode.fitWidth;
   ReaderStartPosition _readerStartPosition = ReaderStartPosition.topLeft;
@@ -73,6 +98,208 @@ class LibraryStore extends ChangeNotifier {
   bool get showExploreShelf3d => _showExploreShelf3d;
   bool get showShelfShelf3d => _showShelfShelf3d;
   bool get showLocalShelf3d => _showLocalShelf3d;
+
+  bool get autoCheckUpdate => _autoCheckUpdate;
+  int get lastUpdateCheckMs => _lastUpdateCheckMs;
+  String get ignoredUpdateVersion => _ignoredUpdateVersion;
+  String get shelfSortMode => _shelfSortMode;
+  String get localSortMode => _localSortMode;
+  int get totalPagesRead => _totalPagesRead;
+
+  Future<void> setShelfSortMode(String mode) async {
+    if (_shelfSortMode == mode) return;
+    _shelfSortMode = mode;
+    notifyListeners();
+    await _prefs.setString(_kShelfSortMode, mode);
+  }
+
+  Future<void> setLocalSortMode(String mode) async {
+    if (_localSortMode == mode) return;
+    _localSortMode = mode;
+    notifyListeners();
+    await _prefs.setString(_kLocalSortMode, mode);
+  }
+
+  Future<void> recordPageViewed([int delta = 1]) async {
+    if (delta <= 0) return;
+    _totalPagesRead += delta;
+    await _prefs.setInt(_kTotalPagesRead, _totalPagesRead);
+  }
+
+  Set<String> get pinnedShelfKeys => Set.unmodifiable(_pinnedShelfKeys);
+  Set<String> get pinnedLocalKeys => Set.unmodifiable(_pinnedLocalKeys);
+  List<String> get shelfCustomOrder => List.unmodifiable(_shelfCustomOrder);
+  List<String> get localCustomOrder => List.unmodifiable(_localCustomOrder);
+
+  bool isShelfPinned(String uniqueKey) => _pinnedShelfKeys.contains(uniqueKey);
+  bool isLocalPinned(String uniqueKey) => _pinnedLocalKeys.contains(uniqueKey);
+
+  Future<void> setAutoCheckUpdate(bool v) async {
+    _autoCheckUpdate = v;
+    notifyListeners();
+    await _prefs.setBool(_kAutoCheckUpdate, v);
+  }
+
+  Future<void> setLastUpdateCheckMs(int ms) async {
+    _lastUpdateCheckMs = ms;
+    await _prefs.setInt(_kLastUpdateCheckMs, ms);
+  }
+
+  Future<void> setIgnoredUpdateVersion(String ver) async {
+    _ignoredUpdateVersion = ver;
+    notifyListeners();
+    await _prefs.setString(_kIgnoredUpdateVersion, ver);
+  }
+
+  Future<void> setShelfPinnedBatch(Iterable<String> keys, bool pinned) async {
+    var changed = false;
+    for (final k in keys) {
+      if (pinned) {
+        changed |= _pinnedShelfKeys.add(k);
+      } else {
+        changed |= _pinnedShelfKeys.remove(k);
+      }
+    }
+    if (!changed) return;
+    notifyListeners();
+    await _prefs.setStringList(_kPinnedShelfKeys, _pinnedShelfKeys.toList());
+  }
+
+  Future<void> setLocalPinnedBatch(Iterable<String> keys, bool pinned) async {
+    var changed = false;
+    for (final k in keys) {
+      if (pinned) {
+        changed |= _pinnedLocalKeys.add(k);
+      } else {
+        changed |= _pinnedLocalKeys.remove(k);
+      }
+    }
+    if (!changed) return;
+    notifyListeners();
+    await _prefs.setStringList(_kPinnedLocalKeys, _pinnedLocalKeys.toList());
+  }
+
+  Future<void> setShelfCustomOrder(List<String> orderedKeys) async {
+    _shelfCustomOrder
+      ..clear()
+      ..addAll(orderedKeys);
+    notifyListeners();
+    await _prefs.setStringList(_kShelfCustomOrder, _shelfCustomOrder);
+  }
+
+  Future<void> setLocalCustomOrder(List<String> orderedKeys) async {
+    _localCustomOrder
+      ..clear()
+      ..addAll(orderedKeys);
+    notifyListeners();
+    await _prefs.setStringList(_kLocalCustomOrder, _localCustomOrder);
+  }
+
+  /// Removes a batch of online comics from the shelf.
+  Future<int> removeFromShelfBatch(Iterable<String> uniqueKeys) async {
+    var removed = 0;
+    for (final k in uniqueKeys) {
+      if (_shelf.remove(k) != null) {
+        _pinnedShelfKeys.remove(k);
+        _shelfCustomOrder.remove(k);
+        removed++;
+      }
+    }
+    if (removed == 0) return 0;
+    notifyListeners();
+    await _saveShelf();
+    await _prefs.setStringList(_kPinnedShelfKeys, _pinnedShelfKeys.toList());
+    await _prefs.setStringList(_kShelfCustomOrder, _shelfCustomOrder);
+    return removed;
+  }
+
+  /// Resets reading progress (chapter & page) for a batch of comics without
+  /// removing them from the shelf.
+  Future<int> resetProgressBatch(Iterable<String> uniqueKeys) async {
+    var reset = 0;
+    for (final k in uniqueKeys) {
+      final shelfRec = _shelf[k];
+      if (shelfRec != null) {
+        _shelf[k] = ShelfRecord(
+          comic: shelfRec.comic,
+          updatedAtMs: shelfRec.updatedAtMs,
+          localArchivePath: shelfRec.localArchivePath,
+        );
+        reset++;
+      }
+      final histRec = _history[k];
+      if (histRec != null) {
+        _history.remove(k);
+        if (shelfRec == null) reset++;
+      }
+    }
+    if (reset == 0) return 0;
+    notifyListeners();
+    await _saveShelf();
+    await _saveHistory();
+    return reset;
+  }
+
+  /// Migrates an online shelf comic to another source, preserving pin state,
+  /// custom order slot, and optional matched chapter/page progress.
+  Future<void> migrateShelfComic({
+    required String oldUniqueKey,
+    required ComicSummary newComic,
+    bool keepOld = false,
+    String? chapterId,
+    String? chapterTitle,
+    int? chapterIndex,
+    int? pageIndex,
+    int? totalPages,
+  }) async {
+    final oldRec = _shelf[oldUniqueKey] ?? _history[oldUniqueKey];
+    final newKey = newComic.uniqueKey;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    final newRec = ShelfRecord(
+      comic: newComic,
+      lastChapterId: chapterId ?? '',
+      lastChapterTitle: chapterTitle ?? oldRec?.lastChapterTitle ?? '',
+      lastChapterIndex: chapterIndex ?? oldRec?.lastChapterIndex ?? 0,
+      lastPageIndex: pageIndex ?? oldRec?.lastPageIndex ?? 0,
+      totalPages: totalPages ?? oldRec?.totalPages ?? 0,
+      updatedAtMs: now,
+    );
+
+    _shelf[newKey] = newRec;
+    if (oldRec != null &&
+        (newRec.lastChapterId.isNotEmpty ||
+            newRec.lastChapterTitle.isNotEmpty ||
+            newRec.lastPageIndex > 0 ||
+            newRec.totalPages > 0)) {
+      _history[newKey] = newRec;
+    }
+
+    if (_pinnedShelfKeys.contains(oldUniqueKey)) {
+      _pinnedShelfKeys.add(newKey);
+    }
+    final customIdx = _shelfCustomOrder.indexOf(oldUniqueKey);
+    if (customIdx >= 0) {
+      _shelfCustomOrder.remove(newKey);
+      if (keepOld) {
+        _shelfCustomOrder.insert(customIdx, newKey);
+      } else {
+        _shelfCustomOrder[customIdx] = newKey;
+      }
+    }
+
+    if (!keepOld && oldUniqueKey != newKey) {
+      _shelf.remove(oldUniqueKey);
+      _pinnedShelfKeys.remove(oldUniqueKey);
+      _shelfCustomOrder.remove(oldUniqueKey);
+    }
+
+    notifyListeners();
+    await _saveShelf();
+    await _saveHistory();
+    await _prefs.setStringList(_kPinnedShelfKeys, _pinnedShelfKeys.toList());
+    await _prefs.setStringList(_kShelfCustomOrder, _shelfCustomOrder);
+  }
 
   Future<void> setShowExploreShelf3d(bool v) async {
     _showExploreShelf3d = v;
@@ -167,6 +394,24 @@ class LibraryStore extends ChangeNotifier {
     _showExploreShelf3d = _prefs.getBool(_kShowExploreShelf3d) ?? true;
     _showShelfShelf3d = _prefs.getBool(_kShowShelfShelf3d) ?? true;
     _showLocalShelf3d = _prefs.getBool(_kShowLocalShelf3d) ?? true;
+    _pinnedShelfKeys
+      ..clear()
+      ..addAll(_prefs.getStringList(_kPinnedShelfKeys) ?? const []);
+    _pinnedLocalKeys
+      ..clear()
+      ..addAll(_prefs.getStringList(_kPinnedLocalKeys) ?? const []);
+    _shelfCustomOrder
+      ..clear()
+      ..addAll(_prefs.getStringList(_kShelfCustomOrder) ?? const []);
+    _localCustomOrder
+      ..clear()
+      ..addAll(_prefs.getStringList(_kLocalCustomOrder) ?? const []);
+    _autoCheckUpdate = _prefs.getBool(_kAutoCheckUpdate) ?? true;
+    _lastUpdateCheckMs = _prefs.getInt(_kLastUpdateCheckMs) ?? 0;
+    _ignoredUpdateVersion = _prefs.getString(_kIgnoredUpdateVersion) ?? '';
+    _shelfSortMode = _prefs.getString(_kShelfSortMode) ?? 'recent';
+    _localSortMode = _prefs.getString(_kLocalSortMode) ?? 'recent';
+    _totalPagesRead = _prefs.getInt(_kTotalPagesRead) ?? 0;
     WenkuHaptics.enabled = _hapticsEnabled;
 
     final oriName = _prefs.getString(_kReaderOrientation);
@@ -508,11 +753,15 @@ class LibraryStore extends ChangeNotifier {
   }
 
   /// Exports shelf (online favorites), reading history, manual bookmarks,
-  /// and preferences into a portable JSON backup string.
-  String exportBackupJson() {
+  /// custom order/pins, installed JS comic sources, and preferences into a
+  /// portable JSON backup string.
+  String exportBackupJson({bool includeSources = true}) {
+    final sourceMgr = ComicSourceManager.instance;
+    final exportedSources =
+        includeSources ? sourceMgr.exportSourcesForBackup() : const <Map<String, dynamic>>[];
     final payload = {
       'app': 'RyeYomi',
-      'schema': 1,
+      'schema': 2,
       'exportedAt': DateTime.now().toIso8601String(),
       'shelf': _shelf.values
           .where((r) => !r.comic.isLocal)
@@ -520,12 +769,28 @@ class LibraryStore extends ChangeNotifier {
           .toList(),
       'history': _history.values.map((e) => e.toJson()).toList(),
       'bookmarks': _bookmarks.map((e) => e.toJson()).toList(),
+      'pinnedShelfKeys': _pinnedShelfKeys.toList(),
+      'pinnedLocalKeys': _pinnedLocalKeys.toList(),
+      'shelfCustomOrder': _shelfCustomOrder,
+      'localCustomOrder': _localCustomOrder,
+      'totalPagesRead': _totalPagesRead,
+      if (includeSources) 'sources': exportedSources,
+      if (includeSources)
+        'sourceOrder': sourceMgr.sources.map((s) => s.key).toList(),
+      if (includeSources && sourceMgr.lastUsedSourceKey != null)
+        'lastActiveSourceKey': sourceMgr.lastUsedSourceKey,
       'settings': {
         'themeMode': _themeMode.index,
         'palette': _palette.name,
         'defaultReadingMode': _defaultReadingMode.name,
         'gridColumns': _gridColumns,
         'hapticsEnabled': _hapticsEnabled,
+        'autoCheckUpdate': _autoCheckUpdate,
+        'shelfSortMode': _shelfSortMode,
+        'localSortMode': _localSortMode,
+        'showExploreShelf3d': _showExploreShelf3d,
+        'showShelfShelf3d': _showShelfShelf3d,
+        'showLocalShelf3d': _showLocalShelf3d,
         'readerOrientation': _readerOrientation.name,
         'readerScale': _readerScale.name,
         'readerStartPosition': _readerStartPosition.name,
@@ -542,8 +807,9 @@ class LibraryStore extends ChangeNotifier {
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
-  /// Imports and merges shelf, history, bookmarks, and preferences from a JSON backup.
-  Future<({int shelf, int history, int bookmarks})> importBackupJson(
+  /// Imports and merges shelf, history, bookmarks, pins/custom order,
+  /// comic sources, and preferences from a JSON backup (v1 & v2 compatible).
+  Future<({int shelf, int history, int bookmarks, int sources})> importBackupJson(
     String raw,
   ) async {
     final decoded = jsonDecode(raw);
@@ -554,6 +820,7 @@ class LibraryStore extends ChangeNotifier {
     var shelfAdded = 0;
     var historyAdded = 0;
     var bookmarksAdded = 0;
+    var sourcesAdded = 0;
 
     if (decoded['shelf'] is List) {
       for (final item in decoded['shelf'] as List) {
@@ -594,13 +861,98 @@ class LibraryStore extends ChangeNotifier {
       _bookmarks.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
     }
 
+    if (decoded['pinnedShelfKeys'] is List) {
+      for (final k in decoded['pinnedShelfKeys'] as List) {
+        if (k is String && k.isNotEmpty) _pinnedShelfKeys.add(k);
+      }
+      await _prefs.setStringList(_kPinnedShelfKeys, _pinnedShelfKeys.toList());
+    }
+    if (decoded['pinnedLocalKeys'] is List) {
+      for (final k in decoded['pinnedLocalKeys'] as List) {
+        if (k is String && k.isNotEmpty) _pinnedLocalKeys.add(k);
+      }
+      await _prefs.setStringList(_kPinnedLocalKeys, _pinnedLocalKeys.toList());
+    }
+    if (decoded['shelfCustomOrder'] is List) {
+      final list = (decoded['shelfCustomOrder'] as List)
+          .whereType<String>()
+          .where((k) => k.isNotEmpty)
+          .toList();
+      if (list.isNotEmpty) {
+        _shelfCustomOrder
+          ..clear()
+          ..addAll(list);
+        await _prefs.setStringList(_kShelfCustomOrder, _shelfCustomOrder);
+      }
+    }
+    if (decoded['localCustomOrder'] is List) {
+      final list = (decoded['localCustomOrder'] as List)
+          .whereType<String>()
+          .where((k) => k.isNotEmpty)
+          .toList();
+      if (list.isNotEmpty) {
+        _localCustomOrder
+          ..clear()
+          ..addAll(list);
+        await _prefs.setStringList(_kLocalCustomOrder, _localCustomOrder);
+      }
+    }
+
+    if (decoded['sources'] is List) {
+      final order = decoded['sourceOrder'] is List
+          ? (decoded['sourceOrder'] as List).whereType<String>().toList()
+          : null;
+      final lastKey = decoded['lastActiveSourceKey']?.toString();
+      sourcesAdded = await ComicSourceManager.instance.importSourcesFromBackup(
+        decoded['sources'] as List,
+        sourceOrder: order,
+        lastActiveSourceKey: lastKey,
+      );
+    }
+
+    if (decoded['totalPagesRead'] is num) {
+      final restoredPages = (decoded['totalPagesRead'] as num).toInt();
+      if (restoredPages > _totalPagesRead) {
+        _totalPagesRead = restoredPages;
+        await _prefs.setInt(_kTotalPagesRead, _totalPagesRead);
+      }
+    }
+
     if (decoded['settings'] is Map) {
       final s = Map<String, dynamic>.from(decoded['settings'] as Map);
+      if (s['themeMode'] is num) {
+        final idx = (s['themeMode'] as num).toInt();
+        if (idx >= 0 && idx < ThemeMode.values.length) {
+          await setThemeMode(ThemeMode.values[idx]);
+        }
+      }
+      if (s['palette'] is String) {
+        final pal = PalettePreset.values.where((p) => p.name == s['palette']);
+        if (pal.isNotEmpty) await setPalette(pal.first);
+      }
       if (s['gridColumns'] is num) {
         await setGridColumns((s['gridColumns'] as num).toInt());
       }
       if (s['hapticsEnabled'] is bool) {
         await setHapticsEnabled(s['hapticsEnabled'] as bool);
+      }
+      if (s['autoCheckUpdate'] is bool) {
+        await setAutoCheckUpdate(s['autoCheckUpdate'] as bool);
+      }
+      if (s['shelfSortMode'] is String) {
+        await setShelfSortMode(s['shelfSortMode'] as String);
+      }
+      if (s['localSortMode'] is String) {
+        await setLocalSortMode(s['localSortMode'] as String);
+      }
+      if (s['showExploreShelf3d'] is bool) {
+        await setShowExploreShelf3d(s['showExploreShelf3d'] as bool);
+      }
+      if (s['showShelfShelf3d'] is bool) {
+        await setShowShelfShelf3d(s['showShelfShelf3d'] as bool);
+      }
+      if (s['showLocalShelf3d'] is bool) {
+        await setShowLocalShelf3d(s['showLocalShelf3d'] as bool);
       }
       if (s['defaultReadingMode'] is String) {
         final rm = ComicReadingMode.values.where(
@@ -618,6 +970,7 @@ class LibraryStore extends ChangeNotifier {
       shelf: shelfAdded,
       history: historyAdded,
       bookmarks: bookmarksAdded,
+      sources: sourcesAdded,
     );
   }
 }

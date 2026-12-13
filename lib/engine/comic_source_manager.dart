@@ -45,6 +45,8 @@ class ComicSourceManager extends ChangeNotifier {
 
   String? _lastUsedSourceKey;
   String? get lastUsedSourceKey => _lastUsedSourceKey;
+  int _restoredEpoch = 0;
+  int get restoredEpoch => _restoredEpoch;
   Future<void>? _initFuture;
 
   final Map<String, RemoteSourceIndexItem> _availableUpdates = {};
@@ -176,9 +178,100 @@ class ComicSourceManager extends ChangeNotifier {
     );
   }
 
+  /// Exports installed `.js` comic sources (code + pure per-source settings,
+  /// excluding cookies/credentials) for portable JSON backups.
+  List<Map<String, dynamic>> exportSourcesForBackup() {
+    final result = <Map<String, dynamic>>[];
+    for (final s in _sources) {
+      if (s.filePath.isEmpty) continue;
+      final f = File(s.filePath);
+      if (!f.existsSync()) continue;
+      try {
+        final code = f.readAsStringSync();
+        if (code.trim().isEmpty) continue;
+        final settings = ComicJsEngine.instance.getSourceSettings(s.key);
+        result.add({
+          'key': s.key,
+          'name': s.name,
+          'fileName': f.uri.pathSegments.isNotEmpty
+              ? f.uri.pathSegments.last
+              : '${s.key}.js',
+          'code': code,
+          if (settings.isNotEmpty) 'settings': settings,
+        });
+      } catch (_) {}
+    }
+    return result;
+  }
+
+  /// Imports `.js` comic sources, per-source settings, order, and last active
+  /// source from a portable JSON backup. Returns the number of restored sources.
+  Future<int> importSourcesFromBackup(
+    List<dynamic> rawSources, {
+    List<String>? sourceOrder,
+    String? lastActiveSourceKey,
+  }) async {
+    await init();
+    var restored = 0;
+    for (final item in rawSources) {
+      if (item is! Map) continue;
+      final code = item['code']?.toString() ?? '';
+      if (code.trim().isEmpty) continue;
+      final fileName = item['fileName']?.toString();
+      try {
+        final meta = await installFromCode(
+          code,
+          suggestedFileName: fileName,
+          silent: true,
+        );
+        restored++;
+        if (item['settings'] is Map) {
+          final settings = Map<String, dynamic>.from(item['settings'] as Map);
+          for (final entry in settings.entries) {
+            ComicJsEngine.instance.saveSourceSetting(
+              meta.key,
+              entry.key,
+              entry.value,
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint('备份恢复源失败 (${item['key']}): $e');
+      }
+    }
+
+    if (sourceOrder != null && sourceOrder.isNotEmpty) {
+      final orderMap = <String, int>{};
+      for (var i = 0; i < sourceOrder.length; i++) {
+        orderMap[sourceOrder[i]] = i;
+      }
+      _sources.sort((a, b) {
+        final ia = orderMap[a.key] ?? 1 << 20;
+        final ib = orderMap[b.key] ?? 1 << 20;
+        return ia.compareTo(ib);
+      });
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _kSourceOrderKey,
+        _sources.map((s) => s.key).toList(),
+      );
+    }
+
+    if (lastActiveSourceKey != null &&
+        lastActiveSourceKey.isNotEmpty &&
+        find(lastActiveSourceKey) != null) {
+      await setLastUsedSourceKey(lastActiveSourceKey);
+    }
+
+    _restoredEpoch++;
+    notifyListeners();
+    return restored;
+  }
+
   Future<ComicSourceMeta> installFromCode(
     String jsCode, {
     String? suggestedFileName,
+    bool silent = false,
   }) async {
     await ComicJsEngine.instance.ensureInit();
     await _sourcesDir.create(recursive: true);
@@ -204,7 +297,7 @@ class ComicSourceManager extends ChangeNotifier {
     _sources.removeWhere((s) => s.key == meta.key);
     _sources.add(meta);
     _availableUpdates.remove(meta.key);
-    notifyListeners();
+    if (!silent) notifyListeners();
     return meta;
   }
 

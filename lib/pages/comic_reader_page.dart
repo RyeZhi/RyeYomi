@@ -34,7 +34,8 @@ class ComicReaderPage extends StatefulWidget {
   State<ComicReaderPage> createState() => _ComicReaderPageState();
 }
 
-class _ComicReaderPageState extends State<ComicReaderPage> {
+class _ComicReaderPageState extends State<ComicReaderPage>
+    with SingleTickerProviderStateMixin {
   static const _readerChannel = MethodChannel('org.wenkucomic/reader_native');
 
   late int _chapterIndex;
@@ -50,12 +51,18 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   PageController? _pageController;
   final ScrollController _webtoonController = ScrollController();
   final TransformationController _webtoonZoomCtrl = TransformationController();
+  late final AnimationController _webtoonZoomAnimCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+  );
+  Animation<Matrix4>? _webtoonZoomAnim;
   double _webtoonScale = 1.0;
   Offset _webtoonDoubleTapPos = Offset.zero;
   bool _pagedZoomed = false;
 
   // Per-page decoded heights for zero-jump scroll anchoring & exact page resume
   final Map<int, double> _pageHeights = {};
+  final Set<String> _viewedPageKeys = {};
   bool _suppressScrollSync = false;
 
   Timer? _statusTimer;
@@ -109,6 +116,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     SystemChrome.setPreferredOrientations(const []);
     _pageController?.dispose();
     _webtoonController.dispose();
+    _webtoonZoomAnimCtrl.dispose();
     _webtoonZoomCtrl.dispose();
     super.dispose();
   }
@@ -331,19 +339,42 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     }
   }
 
+  void _animateWebtoonZoomTo(Matrix4 target, double targetScale) {
+    _webtoonZoomAnimCtrl.stop();
+    final anim = Matrix4Tween(
+      begin: _webtoonZoomCtrl.value,
+      end: target,
+    ).animate(
+      CurvedAnimation(
+        parent: _webtoonZoomAnimCtrl,
+        curve: Curves.easeOutCubic,
+      ),
+    );
+    _webtoonZoomAnim = anim;
+    void tick() {
+      if (_webtoonZoomAnim == anim) {
+        _webtoonZoomCtrl.value = anim.value;
+      }
+    }
+
+    anim.addListener(tick);
+    setState(() => _webtoonScale = targetScale);
+    _webtoonZoomAnimCtrl.forward(from: 0).whenComplete(() {
+      anim.removeListener(tick);
+    });
+  }
+
   void _toggleWebtoonDoubleTapZoom() {
     WenkuHaptics.tap();
     if (_webtoonScale > 1.05) {
-      _webtoonZoomCtrl.value = Matrix4.identity();
-      setState(() => _webtoonScale = 1.0);
+      _animateWebtoonZoomTo(Matrix4.identity(), 1.0);
     } else {
       const targetScale = 2.2;
       final p = _webtoonDoubleTapPos;
       final m = Matrix4.identity()
         ..translateByDouble(-p.dx * (targetScale - 1), -p.dy * (targetScale - 1), 0, 1)
         ..scaleByDouble(targetScale, targetScale, 1, 1);
-      _webtoonZoomCtrl.value = m;
-      setState(() => _webtoonScale = targetScale);
+      _animateWebtoonZoomTo(m, targetScale);
     }
   }
 
@@ -436,6 +467,10 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
 
   void _persistProgress() {
     if (widget.chapters.isEmpty || _pages.isEmpty) return;
+    final viewKey = '${_currentChapter.id}::$_currentPage';
+    if (_viewedPageKeys.add(viewKey)) {
+      widget.store.recordPageViewed(1);
+    }
     widget.store.updateProgress(
       comic: widget.comic,
       chapterId: _currentChapter.id,
@@ -1467,31 +1502,58 @@ class _ZoomablePagedItem extends StatefulWidget {
   State<_ZoomablePagedItem> createState() => _ZoomablePagedItemState();
 }
 
-class _ZoomablePagedItemState extends State<_ZoomablePagedItem> {
+class _ZoomablePagedItemState extends State<_ZoomablePagedItem>
+    with SingleTickerProviderStateMixin {
   final TransformationController _ctrl = TransformationController();
+  late final AnimationController _animCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+  );
+  Animation<Matrix4>? _zoomAnim;
   double _scale = 1.0;
   Offset _doubleTapPos = Offset.zero;
 
   @override
   void dispose() {
+    _animCtrl.dispose();
     _ctrl.dispose();
     super.dispose();
+  }
+
+  void _animateTo(Matrix4 target, double targetScale) {
+    _animCtrl.stop();
+    final anim = Matrix4Tween(
+      begin: _ctrl.value,
+      end: target,
+    ).animate(
+      CurvedAnimation(parent: _animCtrl, curve: Curves.easeOutCubic),
+    );
+    _zoomAnim = anim;
+    void tick() {
+      if (_zoomAnim == anim) {
+        _ctrl.value = anim.value;
+      }
+    }
+
+    anim.addListener(tick);
+    setState(() => _scale = targetScale);
+    widget.onZoomChanged(targetScale > 1.02);
+    _animCtrl.forward(from: 0).whenComplete(() {
+      anim.removeListener(tick);
+    });
   }
 
   void _toggleDoubleTap() {
     WenkuHaptics.tap();
     if (_scale > 1.05) {
-      _ctrl.value = Matrix4.identity();
-      setState(() => _scale = 1.0);
-      widget.onZoomChanged(false);
+      _animateTo(Matrix4.identity(), 1.0);
     } else {
       const target = 2.2;
       final p = _doubleTapPos;
-      _ctrl.value = Matrix4.identity()
+      final m = Matrix4.identity()
         ..translateByDouble(-p.dx * (target - 1), -p.dy * (target - 1), 0, 1)
         ..scaleByDouble(target, target, 1, 1);
-      setState(() => _scale = target);
-      widget.onZoomChanged(true);
+      _animateTo(m, target);
     }
   }
 

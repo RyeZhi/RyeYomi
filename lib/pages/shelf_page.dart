@@ -35,7 +35,8 @@ class ShelfPage extends StatefulWidget {
 enum _ShelfSort {
   recent('最近阅读'),
   title('按书名'),
-  source('按漫画源');
+  source('按漫画源'),
+  custom('自定义排序');
 
   const _ShelfSort(this.label);
   final String label;
@@ -53,10 +54,14 @@ enum _ShelfFilter {
 class ShelfPageState extends State<ShelfPage> {
   bool _gridLayout = false;
   bool _searchOpen = false;
-  _ShelfSort _sort = _ShelfSort.recent;
   _ShelfFilter _filter = _ShelfFilter.all;
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+
+  _ShelfSort get _sort => _ShelfSort.values.firstWhere(
+        (s) => s.name == widget.store.shelfSortMode,
+        orElse: () => _ShelfSort.recent,
+      );
 
   bool handleBackPress() {
     if (!_searchOpen) return false;
@@ -273,9 +278,9 @@ class ShelfPageState extends State<ShelfPage> {
                             WenkuHaptics.tap();
                             Navigator.pop(ctx);
                             widget.store.setShowShelfShelf3d(draftShowShelf3d);
+                            widget.store.setShelfSortMode(draftSort.name);
                             setState(() {
                               _filter = draftFilter;
-                              _sort = draftSort;
                             });
                           },
                           style: FilledButton.styleFrom(
@@ -325,20 +330,55 @@ class ShelfPageState extends State<ShelfPage> {
       };
     }).toList();
 
-    switch (_sort) {
-      case _ShelfSort.recent:
-        records.sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
-      case _ShelfSort.title:
-        records.sort((a, b) => a.comic.title.compareTo(b.comic.title));
-      case _ShelfSort.source:
-        records.sort((a, b) => a.comic.sourceKey.compareTo(b.comic.sourceKey));
+    final customOrder = widget.store.shelfCustomOrder;
+    final customIndex = <String, int>{
+      for (var i = 0; i < customOrder.length; i++) customOrder[i]: i,
+    };
+
+    int compareRecords(ShelfRecord a, ShelfRecord b) {
+      final pa = widget.store.isShelfPinned(a.comic.uniqueKey);
+      final pb = widget.store.isShelfPinned(b.comic.uniqueKey);
+      if (pa != pb) return pa ? -1 : 1;
+      return switch (_sort) {
+        _ShelfSort.recent => b.updatedAtMs.compareTo(a.updatedAtMs),
+        _ShelfSort.title => a.comic.title.compareTo(b.comic.title),
+        _ShelfSort.source => a.comic.sourceKey.compareTo(b.comic.sourceKey),
+        _ShelfSort.custom => () {
+            final ia = customIndex[a.comic.uniqueKey] ?? 1 << 20;
+            final ib = customIndex[b.comic.uniqueKey] ?? 1 << 20;
+            if (ia != ib) return ia.compareTo(ib);
+            return b.updatedAtMs.compareTo(a.updatedAtMs);
+          }(),
+      };
     }
 
-    final listCap = _gridLayout ? (4 * widget.store.gridColumns - 1) : 10;
-    final visibleRecords = records.take(listCap).toList();
-    void openAllShelfComics() {
-      final entries = [
-        for (final rec in records)
+    List<ShelfRecord> buildSortedRecords() {
+      final list = widget.store.shelfRecords
+          .where((r) => !r.comic.isLocal)
+          .where((r) {
+            if (query.isNotEmpty &&
+                !r.comic.title.toLowerCase().contains(query)) {
+              return false;
+            }
+            return switch (_filter) {
+              _ShelfFilter.all => true,
+              _ShelfFilter.reading =>
+                r.totalPages > 0 || r.lastChapterTitle.isNotEmpty,
+              _ShelfFilter.unread =>
+                r.totalPages == 0 && r.lastChapterTitle.isEmpty,
+            };
+          })
+          .toList()
+        ..sort(compareRecords);
+      return list;
+    }
+
+    records.sort(compareRecords);
+
+    List<AllComicEntry> buildAllEntries() {
+      final latest = buildSortedRecords();
+      return [
+        for (final rec in latest)
           AllComicEntry(
             comic: rec.comic,
             subtitleOverride: rec.totalPages > 0
@@ -351,16 +391,26 @@ class ShelfPageState extends State<ShelfPage> {
             onLongPress: () => _confirmRemove(rec.comic),
           ),
       ];
+    }
+
+    final listCap = _gridLayout ? (4 * widget.store.gridColumns - 1) : 10;
+    final visibleRecords = records.take(listCap).toList();
+    void openAllShelfComics() {
       Navigator.of(context).push(
         archiveRoute(
           AllComicsSubPage(
             title: '全部书籍',
             code: 'SHELF / ALL VOLUMES',
             store: widget.store,
-            initialEntries: entries,
+            initialEntries: buildAllEntries(),
             initialGridLayout: _gridLayout,
             showSource: true,
             heroPrefix: 'shelf_all',
+            manageScope: AllComicsManageScope.shelf,
+            entriesBuilder: buildAllEntries,
+            onCustomSortApplied: () {
+              widget.store.setShelfSortMode(_ShelfSort.custom.name);
+            },
           ),
         ),
       );

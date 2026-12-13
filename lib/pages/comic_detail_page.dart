@@ -5,6 +5,7 @@ import '../engine/comic_models.dart';
 import '../engine/comic_source_manager.dart';
 import '../engine/download_manager.dart';
 import '../engine/library_store.dart';
+import '../engine/source_migrator.dart';
 import '../theme/archive_motion.dart';
 import '../theme/archive_theme.dart';
 import '../widgets/comic_image.dart';
@@ -209,21 +210,65 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
                         ),
                       ],
                       const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          ComicSourceManager.instance
-                                  .find(summary.sourceKey)
-                                  ?.name ??
-                              summary.sourceKey,
-                          style: ArchiveDesign.codeStyle(context),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(4),
+                        onTap: summary.isLocal
+                            ? null
+                            : () async {
+                                final switched =
+                                    await SourceMigrator.showSingleSwitchSheet(
+                                  context,
+                                  widget.store,
+                                  summary,
+                                );
+                                if (switched != null && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        '已切换至 ${ComicSourceManager.instance.find(switched.sourceKey)?.name ?? switched.sourceKey}',
+                                      ),
+                                    ),
+                                  );
+                                  Navigator.of(context).pushReplacement(
+                                    archiveRoute(
+                                      ComicDetailPage(
+                                        store: widget.store,
+                                        summary: switched,
+                                        heroPrefix: widget.heroPrefix,
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainer,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                ComicSourceManager.instance
+                                        .find(summary.sourceKey)
+                                        ?.name ??
+                                    summary.sourceKey,
+                                style: ArchiveDesign.codeStyle(context),
+                              ),
+                              if (!summary.isLocal) ...[
+                                const SizedBox(width: 5),
+                                Icon(
+                                  Icons.swap_horiz_rounded,
+                                  size: 13,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                       if (detail != null && detail.updateTime.isNotEmpty) ...[

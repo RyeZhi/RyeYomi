@@ -34,6 +34,7 @@ class ExplorePageState extends State<ExplorePage> {
   final ValueNotifier<int> _sheetSync = ValueNotifier<int>(0);
 
   String? _selectedSourceKey;
+  int _lastRestoredEpoch = 0;
   int _selectedTabIndex = 0;
   bool _searchOpen = false;
   bool _isSearchMode = false;
@@ -88,7 +89,11 @@ class ExplorePageState extends State<ExplorePage> {
       });
       return;
     }
-    if (_selectedSourceKey == null ||
+    final epoch = ComicSourceManager.instance.restoredEpoch;
+    final forceRestore = epoch != _lastRestoredEpoch;
+    if (forceRestore) _lastRestoredEpoch = epoch;
+    if (forceRestore ||
+        _selectedSourceKey == null ||
         !sources.any((s) => s.key == _selectedSourceKey)) {
       final lastKey = ComicSourceManager.instance.lastUsedSourceKey;
       final restored = (lastKey != null && sources.any((s) => s.key == lastKey))

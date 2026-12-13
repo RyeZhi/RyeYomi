@@ -9,6 +9,7 @@ import '../engine/comic_source_manager.dart';
 import '../engine/cover_cache.dart';
 import '../engine/library_store.dart';
 import '../engine/showcase_demo.dart';
+import '../engine/update_checker.dart';
 import '../theme/archive_icons.dart';
 import '../theme/archive_motion.dart';
 import '../theme/archive_theme.dart';
@@ -1071,9 +1072,7 @@ class StatisticsSubPage extends StatelessWidget {
     final all = store.shelfRecords;
     final onlineCount = all.where((r) => !r.comic.isLocal).length;
     final localCount = all.where((r) => r.comic.isLocal).length;
-    final readPages =
-        all.fold<int>(0, (sum, r) => sum + (r.lastPageIndex > 0 ? r.lastPageIndex + 1 : 0));
-    final totalPages = all.fold<int>(0, (sum, r) => sum + r.totalPages);
+    final readPages = store.totalPagesRead;
     final sourcesCount = ComicSourceManager.instance.sources.length;
 
     return ArchiveFeaturePage(
@@ -1100,7 +1099,7 @@ class StatisticsSubPage extends StatelessWidget {
                   label: '在线 / 本地',
                   value: '$onlineCount / $localCount',
                   code: 'ONLINE · LOCAL'),
-              _StatTile(label: '已读页数', value: '$readPages', code: 'PAGES READ'),
+              _StatTile(label: '累计已读页数', value: '$readPages', code: 'PAGES READ'),
               _StatTile(
                   label: '已装漫画源', value: '$sourcesCount', code: 'JS SOURCES'),
             ],
@@ -1116,30 +1115,50 @@ class StatisticsSubPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('总归档页数', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
-                    Text('$totalPages PAGES', style: ArchiveDesign.codeStyle(context)),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: LinearProgressIndicator(
-                    minHeight: 7,
-                    value: totalPages == 0
-                        ? 0
-                        : (readPages / totalPages).clamp(0.0, 1.0),
-                    backgroundColor: scheme.surfaceContainer,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  totalPages == 0
-                      ? '开始阅读第一本漫画后，将在这里自动记录阅读进度与统计轨迹。'
-                      : '整体已读进度 ${(readPages * 100 / totalPages).toStringAsFixed(1)}%',
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                Builder(
+                  builder: (ctx) {
+                    final startedCount = all
+                        .where((r) =>
+                            r.totalPages > 0 ||
+                            r.lastChapterTitle.isNotEmpty ||
+                            r.lastPageIndex > 0)
+                        .length;
+                    final ratio =
+                        all.isEmpty ? 0.0 : (startedCount / all.length);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('已开读书籍',
+                                style: TextStyle(
+                                    color: scheme.onSurfaceVariant,
+                                    fontSize: 13)),
+                            Text('$startedCount / ${all.length} VOLUMES',
+                                style: ArchiveDesign.codeStyle(ctx)),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            minHeight: 7,
+                            value: ratio.clamp(0.0, 1.0),
+                            backgroundColor: scheme.surfaceContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          all.isEmpty
+                              ? '暂无馆藏记录'
+                              : '已开读 ${(ratio * 100).toStringAsFixed(0)}% · 累计历史 ${store.historyRecords.length} 本',
+                          style: TextStyle(
+                              fontSize: 12, color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -1691,10 +1710,10 @@ class SystemSettingsSubPage extends StatelessWidget {
                     Divider(
                         height: 1, color: ArchiveDesign.hairlineOf(context)),
                     SwitchListTile(
-                      title: const Text('触觉反馈（震动）',
-                          style: TextStyle(fontSize: 14)),
+                      title:
+                          const Text('触觉反馈', style: TextStyle(fontSize: 14)),
                       subtitle: Text(
-                        '底栏切换、立体书架吸附与翻页时的震动反馈',
+                        '操作与翻页时提供震动反馈',
                         style: TextStyle(
                           fontSize: 12,
                           color: scheme.onSurfaceVariant,
@@ -1708,7 +1727,7 @@ class SystemSettingsSubPage extends StatelessWidget {
               ),
               const SizedBox(height: 22),
               const ArchiveSectionHeader(
-                title: '数据备份与恢复',
+                title: '数据与更新',
                 code: 'DATA & BACKUP',
                 start: 0.34,
               ),
@@ -1719,10 +1738,10 @@ class SystemSettingsSubPage extends StatelessWidget {
                   children: [
                     ListTile(
                       leading: const Icon(Icons.upload_file_outlined, size: 20),
-                      title: const Text('导出备份文件 (.json)',
+                      title: const Text('导出备份 (.json)',
                           style: TextStyle(fontSize: 14)),
                       subtitle: Text(
-                        '导出书架、手动书签、阅读历史与设置，防卸载丢失',
+                        '保存书架、漫画源、书签、历史与设置',
                         style: TextStyle(
                           fontSize: 12,
                           color: scheme.onSurfaceVariant,
@@ -1735,10 +1754,10 @@ class SystemSettingsSubPage extends StatelessWidget {
                     ListTile(
                       leading:
                           const Icon(Icons.download_for_offline_outlined, size: 20),
-                      title: const Text('导入备份文件 (.json)',
+                      title: const Text('导入备份 (.json)',
                           style: TextStyle(fontSize: 14)),
                       subtitle: Text(
-                        '从备份文件恢复并合并书架、书签与阅读记录',
+                        '从本地备份文件恢复数据',
                         style: TextStyle(
                           fontSize: 12,
                           color: scheme.onSurfaceVariant,
@@ -1750,16 +1769,35 @@ class SystemSettingsSubPage extends StatelessWidget {
                         height: 1, color: ArchiveDesign.hairlineOf(context)),
                     ListTile(
                       leading: const Icon(Icons.copy_all_outlined, size: 20),
-                      title: const Text('剪贴板快捷备份 / 恢复',
+                      title: const Text('剪贴板备份 / 恢复',
                           style: TextStyle(fontSize: 14)),
                       subtitle: Text(
-                        '复制或粘贴 JSON 备份文本（适合换机或跨设备传输）',
+                        '通过剪贴板快速导出或导入',
                         style: TextStyle(
                           fontSize: 12,
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
                       onTap: () => _showClipboardBackupDialog(context),
+                    ),
+                    Divider(
+                        height: 1, color: ArchiveDesign.hairlineOf(context)),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.system_update_outlined, size: 20),
+                      title: const Text('自动检查更新',
+                          style: TextStyle(fontSize: 14)),
+                      subtitle: Text(
+                        '启动时静默检测新版本',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      value: store.autoCheckUpdate,
+                      onChanged: (v) {
+                        WenkuHaptics.tap();
+                        store.setAutoCheckUpdate(v);
+                      },
                     ),
                     Divider(
                         height: 1, color: ArchiveDesign.hairlineOf(context)),
@@ -1817,7 +1855,7 @@ class SystemSettingsSubPage extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '恢复成功：书架 ${res.shelf} 本 · 历史 ${res.history} 条 · 书签 ${res.bookmarks} 个',
+            '恢复成功：书架 ${res.shelf} 本 · 漫画源 ${res.sources} 个 · 历史 ${res.history} 条 · 书签 ${res.bookmarks} 个',
           ),
         ),
       );
@@ -1837,7 +1875,7 @@ class SystemSettingsSubPage extends StatelessWidget {
         scrollable: true,
         title: const Text('剪贴板备份 / 恢复'),
         content: const Text(
-          '可将全部书架、书签与阅读记录复制为 JSON 文本，或直接从剪贴板恢复。',
+          '可将书架、漫画源、书签与阅读记录复制为 JSON 文本，或直接从剪贴板恢复。\n若已安装源较多导致体积超过 200 KB，剪贴板导出将自动跳过源源码（请使用「导出备份文件」保存完整备份）。',
           style: TextStyle(fontSize: 13),
         ),
         actions: [
@@ -1848,12 +1886,22 @@ class SystemSettingsSubPage extends StatelessWidget {
           OutlinedButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              await Clipboard.setData(
-                ClipboardData(text: store.exportBackupJson()),
-              );
+              var text = store.exportBackupJson(includeSources: true);
+              var omittedSources = false;
+              if (text.length > 200 * 1024) {
+                text = store.exportBackupJson(includeSources: false);
+                omittedSources = true;
+              }
+              await Clipboard.setData(ClipboardData(text: text));
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('备份 JSON 已复制到剪贴板')),
+                  SnackBar(
+                    content: Text(
+                      omittedSources
+                          ? '体积较大已跳过漫画源源码，其余数据已复制（完整备份请用文件导出）'
+                          : '完整备份 JSON 已复制到剪贴板',
+                    ),
+                  ),
                 );
               }
             },
@@ -1871,7 +1919,7 @@ class SystemSettingsSubPage extends StatelessWidget {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        '恢复成功：书架 ${res.shelf} 本 · 历史 ${res.history} 条 · 书签 ${res.bookmarks} 个',
+                        '恢复成功：书架 ${res.shelf} 本 · 漫画源 ${res.sources} 个 · 历史 ${res.history} 条 · 书签 ${res.bookmarks} 个',
                       ),
                     ),
                   );
@@ -1936,7 +1984,7 @@ class _CoverCacheTileState extends State<_CoverCacheTile> {
       leading: const Icon(Icons.cleaning_services_outlined, size: 20),
       title: const Text('清理封面缓存', style: TextStyle(fontSize: 14)),
       subtitle: Text(
-        '当前占用 $mb MB / 上限 20 MB（不影响书架、本地书与下载）',
+        '已占用 $mb MB / 20 MB',
         style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
       ),
       trailing: _clearing
@@ -1952,8 +2000,42 @@ class _CoverCacheTileState extends State<_CoverCacheTile> {
 }
 
 /// 5. 关于独立子页
-class AboutSubPage extends StatelessWidget {
-  const AboutSubPage({super.key});
+class AboutSubPage extends StatefulWidget {
+  const AboutSubPage({super.key, this.store});
+
+  final LibraryStore? store;
+
+  @override
+  State<AboutSubPage> createState() => _AboutSubPageState();
+}
+
+class _AboutSubPageState extends State<AboutSubPage> {
+  bool _checkingUpdate = false;
+
+  Future<void> _manualCheckUpdate() async {
+    if (_checkingUpdate) return;
+    WenkuHaptics.tap();
+    setState(() => _checkingUpdate = true);
+    try {
+      final info = await UpdateChecker.checkForUpdate(fetchNotes: true);
+      if (!mounted) return;
+      if (info == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('当前已是最新版本（v$kAppVersion）')),
+        );
+      } else if (widget.store != null) {
+        await UpdateChecker.showUpdateSheet(context, widget.store!, info);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('无法连接 GitHub，请检查网络或代理后重试')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1989,7 +2071,7 @@ class AboutSubPage extends StatelessWidget {
                             style: ArchiveDesign.headingStyle(context, size: 20),
                           ),
                           const SizedBox(height: 3),
-                          Text('VERSION 0.8.3 · GPL-3.0',
+                          Text('VERSION $kAppVersion · GPL-3.0',
                               style: ArchiveDesign.codeStyle(context)),
                         ],
                       ),
@@ -2008,6 +2090,30 @@ class AboutSubPage extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+          ContentPanel(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.system_update_outlined, size: 20),
+              title: const Text('检查更新', style: TextStyle(fontSize: 14)),
+              subtitle: Text(
+                '当前版本 v$kAppVersion',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+              trailing: _checkingUpdate
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : ArchiveIcon.symbol(
+                      ArchiveSymbol.forward,
+                      size: 14,
+                      color: scheme.onSurfaceVariant,
+                    ),
+              onTap: _checkingUpdate ? null : _manualCheckUpdate,
+            ),
+          ),
           const SizedBox(height: 16),
           const ArchiveSectionHeader(
             title: '开源致谢',
@@ -2015,22 +2121,105 @@ class AboutSubPage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           ContentPanel(
+            padding: EdgeInsets.zero,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('• mikufoxxx/Wenku8_Flutter (GPL-3.0)',
-                    style: TextStyle(
-                        fontSize: 13, color: scheme.onSurface, height: 1.8)),
-                Text('• venera-app/venera & flutter_qjs (GPL-3.0)',
-                    style: TextStyle(
-                        fontSize: 13, color: scheme.onSurface, height: 1.8)),
-                Text('• handahao666-boop/venera_comic_source',
-                    style: TextStyle(
-                        fontSize: 13, color: scheme.onSurface, height: 1.8)),
-                Text('• Flutter / Dio / Archive / PointyCastle',
-                    style: TextStyle(
-                        fontSize: 13, color: scheme.onSurface, height: 1.8)),
+                _CreditRow(
+                  name: 'Wenku8_Flutter',
+                  author: 'mikufoxxx',
+                  license: 'GPL-3.0',
+                  note: '视觉审美、排版规范与 3D 立体书架参考',
+                ),
+                Divider(height: 1, color: ArchiveDesign.hairlineOf(context)),
+                _CreditRow(
+                  name: 'Venera & flutter_qjs',
+                  author: 'venera-app',
+                  license: 'GPL-3.0',
+                  note: 'JS 漫画源协议规范与运行时支持',
+                ),
+                Divider(height: 1, color: ArchiveDesign.hairlineOf(context)),
+                _CreditRow(
+                  name: 'venera_comic_source',
+                  author: 'handahao666-boop',
+                  note: '社区漫画源脚本生态参考',
+                ),
+                Divider(height: 1, color: ArchiveDesign.hairlineOf(context)),
+                _CreditRow(
+                  name: 'Flutter / Dio / Archive / PointyCastle',
+                  note: '开源基础框架与依赖库',
+                ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CreditRow extends StatelessWidget {
+  const _CreditRow({
+    required this.name,
+    this.author,
+    this.license,
+    required this.note,
+  });
+
+  final String name;
+  final String? author;
+  final String? license;
+  final String note;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  author != null ? '$author / $name' : name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ),
+              if (license != null) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    license!,
+                    style: TextStyle(
+                      fontFamily: 'ReadingDisplay',
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            note,
+            style: TextStyle(
+              fontSize: 12,
+              color: scheme.onSurfaceVariant,
             ),
           ),
         ],
