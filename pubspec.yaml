@@ -1,7 +1,7 @@
 name: wenku_comic
 description: "文库美学跨源漫画阅读器（支持 Venera JS 漫画源与本地 CBZ/ZIP 漫画）。"
 publish_to: 'none'
-version: 0.9.0+29
+version: 1.0.0+31
 
 environment:
   sdk: ^3.11.0

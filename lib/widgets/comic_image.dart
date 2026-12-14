@@ -49,13 +49,29 @@ class ComicImage extends StatefulWidget {
 
 class _ComicImageState extends State<ComicImage> {
   static final Map<String, Uint8List> _memCache = {};
+  static int _memCacheBytes = 0;
+  static const int _maxMemCacheBytes = 24 * 1024 * 1024; // 24 MB strict RAM cap
   static final Map<String, Future<Uint8List?>> _inFlight = {};
   static final Map<String, Size> _dimCache = {};
+
+  static void _putMemCache(String key, Uint8List data) {
+    final old = _memCache.remove(key);
+    if (old != null) _memCacheBytes -= old.lengthInBytes;
+    _memCache[key] = data;
+    _memCacheBytes += data.lengthInBytes;
+    while (_memCache.length > 80 || _memCacheBytes > _maxMemCacheBytes) {
+      if (_memCache.isEmpty) break;
+      final firstKey = _memCache.keys.first;
+      final removed = _memCache.remove(firstKey);
+      if (removed != null) _memCacheBytes -= removed.lengthInBytes;
+    }
+  }
 
   Uint8List? _bytes;
   bool _loading = false;
   bool _failed = false;
   bool _dimReported = false;
+  bool? _localExists;
 
   String get _cacheKey =>
       '${widget.sourceKey}|${widget.isThumbnail}|${widget.urlOrPath}';
@@ -87,6 +103,7 @@ class _ComicImageState extends State<ComicImage> {
       _bytes = null;
       _failed = false;
       _dimReported = false;
+      _localExists = null;
       if (!_isLocalPath && !widget.urlOrPath.startsWith('demo://')) {
         final cached = _memCache[_cacheKey];
         if (cached != null) {
@@ -149,6 +166,10 @@ class _ComicImageState extends State<ComicImage> {
   }
 
   Future<void> _loadNetwork() async {
+    if (widget.urlOrPath.startsWith('novel_cover://')) {
+      _loading = false;
+      return;
+    }
     if (widget.urlOrPath.isEmpty) {
       setState(() => _failed = true);
       return;
@@ -169,10 +190,7 @@ class _ComicImageState extends State<ComicImage> {
         if (widget.isThumbnail) {
           final diskBytes = await CoverDiskCache.instance.get(key);
           if (diskBytes != null && diskBytes.isNotEmpty) {
-            if (_memCache.length > 120) {
-              _memCache.remove(_memCache.keys.first);
-            }
-            _memCache[key] = diskBytes;
+            _putMemCache(key, diskBytes);
             return diskBytes;
           }
         }
@@ -200,10 +218,7 @@ class _ComicImageState extends State<ComicImage> {
             resp.data != null &&
             resp.data!.isNotEmpty) {
           final data = Uint8List.fromList(resp.data!);
-          if (_memCache.length > 120) {
-            _memCache.remove(_memCache.keys.first);
-          }
-          _memCache[key] = data;
+          _putMemCache(key, data);
           if (widget.isThumbnail) {
             CoverDiskCache.instance.put(key, data);
           }
@@ -234,6 +249,67 @@ class _ComicImageState extends State<ComicImage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (widget.urlOrPath.startsWith('novel_cover://')) {
+      final parts = widget.urlOrPath.replaceFirst('novel_cover://', '').split('/');
+      final fmt = parts.isNotEmpty ? Uri.decodeComponent(parts[0]) : 'TXT';
+      final title = parts.length > 1 ? Uri.decodeComponent(parts[1]) : '本地小说';
+      final author = parts.length > 2 ? Uri.decodeComponent(parts[2]) : '';
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final paper = dark ? const Color(0xFF282724) : const Color(0xFFF3EFE6);
+      final ink = dark ? const Color(0xFFEAE6DC) : const Color(0xFF23221F);
+      final muted = dark ? const Color(0xFF9A958B) : const Color(0xFF7B766C);
+      final rule = dark ? const Color(0xFF3E3C37) : const Color(0xFFD6D0C4);
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        color: paper,
+        padding: const EdgeInsets.all(8),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border.all(color: rule, width: 0.8),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'NOVEL · $fmt',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'ReadingDisplay',
+                  fontSize: 7.5,
+                  letterSpacing: 1.0,
+                  color: muted,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Container(height: 0.6, color: rule),
+              const Spacer(),
+              Text(
+                title,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  height: 1.3,
+                  fontWeight: FontWeight.w700,
+                  color: ink,
+                ),
+              ),
+              const Spacer(),
+              if (author.isNotEmpty)
+                Text(
+                  author,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 8.5, color: muted),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     if (widget.urlOrPath.startsWith('demo://')) {
       final token = widget.urlOrPath.replaceFirst('demo://', '');
       if (token.startsWith('page_')) {
@@ -360,7 +436,8 @@ class _ComicImageState extends State<ComicImage> {
 
     if (_isLocalPath) {
       final file = File(widget.urlOrPath);
-      if (widget.urlOrPath.isEmpty || !file.existsSync()) {
+      _localExists ??= widget.urlOrPath.isNotEmpty && file.existsSync();
+      if (!_localExists!) {
         return _placeholder(scheme, icon: Icons.broken_image_outlined);
       }
       final provider = FileImage(file);

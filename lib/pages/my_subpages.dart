@@ -13,8 +13,10 @@ import '../engine/update_checker.dart';
 import '../theme/archive_icons.dart';
 import '../theme/archive_motion.dart';
 import '../theme/archive_theme.dart';
+import '../widgets/comic_image.dart';
 import 'comic_detail_page.dart';
 import 'comic_reader_page.dart';
+import 'novel_reader_page.dart';
 
 /// 1. 漫画源管理独立子页
 class ComicSourcesSubPage extends StatefulWidget {
@@ -1363,13 +1365,43 @@ class _BookmarksSubPageState extends State<BookmarksSubPage> {
       itemBuilder: (ctx, i) {
         final rec = records[i];
         final timeStr = _formatTime(rec.updatedAtMs);
-        final tag = rec.comic.isLocal ? '本地' : '在线';
+        final tag = rec.comic.isNovel
+            ? '小说'
+            : (rec.comic.isLocal ? '本地' : '在线');
         return ContentPanel(
           onTap: () {
-            if (rec.comic.isLocal) {
+            if (rec.comic.isNovel) {
               Navigator.of(ctx).push(
-                archiveRoute(
-                  ComicReaderPage(
+                bookOpenRoute(
+                  paperColor: Theme.of(ctx).scaffoldBackgroundColor,
+                  cover: ComicImage(
+                    sourceKey: rec.comic.sourceKey,
+                    urlOrPath: rec.comic.cover,
+                    comicId: rec.comic.id,
+                    isLocal: rec.comic.cover.startsWith('/'),
+                    isThumbnail: true,
+                  ),
+                  page: NovelReaderPage(
+                    store: widget.store,
+                    summary: rec.comic,
+                    novelDirPath: rec.localArchivePath,
+                    initialChapterIndex: rec.lastChapterIndex,
+                    initialBlockIndex: rec.lastPageIndex,
+                  ),
+                ),
+              );
+            } else if (rec.comic.isLocal) {
+              Navigator.of(ctx).push(
+                bookOpenRoute(
+                  paperColor: Theme.of(ctx).scaffoldBackgroundColor,
+                  cover: ComicImage(
+                    sourceKey: rec.comic.sourceKey,
+                    urlOrPath: rec.comic.cover,
+                    comicId: rec.comic.id,
+                    isLocal: true,
+                    isThumbnail: true,
+                  ),
+                  page: ComicReaderPage(
                     store: widget.store,
                     comic: rec.comic,
                     chapters: const [
@@ -1379,7 +1411,6 @@ class _BookmarksSubPageState extends State<BookmarksSubPage> {
                     initialPageIndex: rec.lastPageIndex,
                     localPagesDir: rec.localArchivePath,
                   ),
-                  fadeOnly: true,
                 ),
               );
             } else {
@@ -1493,6 +1524,21 @@ class _BookmarksSubPageState extends State<BookmarksSubPage> {
         final timeStr = _formatTime(bm.createdAtMs);
         return ContentPanel(
           onTap: () {
+            if (bm.comic.isNovel) {
+              Navigator.of(ctx).push(
+                archiveRoute(
+                  NovelReaderPage(
+                    store: widget.store,
+                    summary: bm.comic,
+                    novelDirPath: bm.localArchivePath,
+                    initialChapterIndex: bm.chapterIndex,
+                    initialBlockIndex: bm.pageIndex,
+                  ),
+                  fadeOnly: true,
+                ),
+              );
+              return;
+            }
             Navigator.of(ctx).push(
               archiveRoute(
                 ComicReaderPage(

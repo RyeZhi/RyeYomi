@@ -5,15 +5,18 @@ import '../engine/comic_models.dart';
 import '../engine/download_manager.dart';
 import '../engine/library_store.dart';
 import '../engine/local_comic_manager.dart';
+import '../engine/local_novel_manager.dart';
 import '../theme/archive_icons.dart';
 import '../theme/archive_motion.dart';
 import '../theme/archive_theme.dart';
 import '../widgets/archive_comic_shelf.dart';
 import '../widgets/comic_cover_card.dart';
+import '../widgets/comic_image.dart';
 import '../widgets/comic_list_row.dart';
 import 'all_comics_page.dart';
 import 'comic_detail_page.dart';
 import 'comic_reader_page.dart';
+import 'novel_reader_page.dart';
 
 enum _LocalSort {
   recent('最近阅读'),
@@ -27,7 +30,8 @@ enum _LocalSort {
 
 enum _LocalFilter {
   all('全部书籍'),
-  imported('本地导入'),
+  imported('本地漫画'),
+  novels('本地小说'),
   downloaded('离线下载'),
   reading('正在阅读'),
   unread('尚未开始');
@@ -119,8 +123,8 @@ class LocalPageState extends State<LocalPage> {
   Future<void> _importFiles({bool multiple = true}) async {
     WenkuHaptics.tap();
     const group = XTypeGroup(
-      label: '漫画压缩包 (CBZ / ZIP)',
-      extensions: ['cbz', 'zip'],
+      label: '漫画与小说 (CBZ / ZIP / EPUB / TXT / MD)',
+      extensions: ['cbz', 'zip', 'epub', 'txt', 'md'],
     );
     final List<XFile> picked = multiple
         ? await openFiles(acceptedTypeGroups: const [group])
@@ -140,8 +144,12 @@ class LocalPageState extends State<LocalPage> {
         setState(() => _importStatus = '正在解析 ${i + 1} / ${picked.length}');
       }
       try {
-        final rec = await LocalComicManager.instance
-            .importArchiveFile(file.path, file.name);
+        final ShelfRecord rec =
+            LocalNovelManager.isSupportedNovelExtension(file.name) ||
+                    LocalNovelManager.isSupportedNovelExtension(file.path)
+                ? await LocalNovelManager.instance.importNovelFile(file.path)
+                : await LocalComicManager.instance
+                    .importArchiveFile(file.path, file.name);
         await widget.store.addOrUpdateShelf(rec);
         okCount++;
       } catch (e) {
@@ -158,7 +166,7 @@ class LocalPageState extends State<LocalPage> {
       SnackBar(
         content: Text(
           okCount > 0
-              ? '已成功导入 $okCount 本本地漫画'
+              ? '已成功导入 $okCount 本本地书籍'
               : '导入失败：${lastError ?? "未知错误"}',
         ),
       ),
@@ -180,7 +188,30 @@ class LocalPageState extends State<LocalPage> {
       return;
     }
     if (entry.importedRecord != null) {
-      _openLocalComic(entry.importedRecord!);
+      final rec = entry.importedRecord!;
+      if (rec.comic.isNovel) {
+        Navigator.of(context).push(
+          bookOpenRoute(
+            paperColor: Theme.of(context).scaffoldBackgroundColor,
+            cover: ComicImage(
+              sourceKey: rec.comic.sourceKey,
+              urlOrPath: rec.comic.cover,
+              comicId: rec.comic.id,
+              isLocal: rec.comic.cover.startsWith('/'),
+              isThumbnail: true,
+            ),
+            page: NovelReaderPage(
+              store: widget.store,
+              summary: rec.comic,
+              novelDirPath: rec.localArchivePath,
+              initialChapterIndex: rec.lastChapterIndex,
+              initialBlockIndex: rec.lastPageIndex,
+            ),
+          ),
+        );
+      } else {
+        _openLocalComic(rec);
+      }
     }
   }
 
@@ -219,8 +250,16 @@ class LocalPageState extends State<LocalPage> {
   }
   void _openLocalComic(ShelfRecord rec) {
     Navigator.of(context).push(
-      archiveRoute(
-        ComicReaderPage(
+      bookOpenRoute(
+        paperColor: Theme.of(context).scaffoldBackgroundColor,
+        cover: ComicImage(
+          sourceKey: rec.comic.sourceKey,
+          urlOrPath: rec.comic.cover,
+          comicId: rec.comic.id,
+          isLocal: true,
+          isThumbnail: true,
+        ),
+        page: ComicReaderPage(
           store: widget.store,
           comic: rec.comic,
           chapters: const [ComicChapter(id: 'local_full', title: '全一卷')],
@@ -228,7 +267,6 @@ class LocalPageState extends State<LocalPage> {
           initialPageIndex: rec.lastPageIndex,
           localPagesDir: rec.localArchivePath,
         ),
-        fadeOnly: true,
       ),
     );
   }
@@ -463,9 +501,13 @@ class LocalPageState extends State<LocalPage> {
       for (final rec in importedAll)
         _LocalEntry(
           comic: rec.comic,
-          subtitle: rec.totalPages > 0
-              ? '本地漫画 · 第 ${rec.lastPageIndex + 1} / ${rec.totalPages} 页'
-              : '本地漫画',
+          subtitle: rec.comic.isNovel
+              ? (rec.lastChapterTitle.isNotEmpty
+                  ? '本地小说 · ${rec.lastChapterTitle}'
+                  : rec.comic.subtitle)
+              : (rec.totalPages > 0
+                  ? '本地漫画 · 第 ${rec.lastPageIndex + 1} / ${rec.totalPages} 页'
+                  : '本地漫画'),
           updatedAtMs: rec.updatedAtMs,
           totalPages: rec.totalPages,
           lastPageIndex: rec.lastPageIndex,
@@ -491,10 +533,13 @@ class LocalPageState extends State<LocalPage> {
       }
       return switch (_filter) {
         _LocalFilter.all => true,
-        _LocalFilter.imported => !e.isDownloaded,
+        _LocalFilter.imported => !e.isDownloaded && !e.comic.isNovel,
+        _LocalFilter.novels => e.comic.isNovel,
         _LocalFilter.downloaded => e.isDownloaded,
-        _LocalFilter.reading => e.lastPageIndex > 0,
-        _LocalFilter.unread => e.lastPageIndex == 0,
+        _LocalFilter.reading =>
+          e.lastPageIndex > 0 || (e.importedRecord?.lastChapterIndex ?? 0) > 0,
+        _LocalFilter.unread =>
+          e.lastPageIndex == 0 && (e.importedRecord?.lastChapterIndex ?? 0) == 0,
       };
     }).toList();
 
@@ -557,10 +602,13 @@ class LocalPageState extends State<LocalPage> {
         }
         return switch (_filter) {
           _LocalFilter.all => true,
-          _LocalFilter.imported => !e.isDownloaded,
+          _LocalFilter.imported => !e.isDownloaded && !e.comic.isNovel,
+          _LocalFilter.novels => e.comic.isNovel,
           _LocalFilter.downloaded => e.isDownloaded,
-          _LocalFilter.reading => e.lastPageIndex > 0,
-          _LocalFilter.unread => e.lastPageIndex == 0,
+          _LocalFilter.reading =>
+            e.lastPageIndex > 0 || (e.importedRecord?.lastChapterIndex ?? 0) > 0,
+          _LocalFilter.unread =>
+            e.lastPageIndex == 0 && (e.importedRecord?.lastChapterIndex ?? 0) == 0,
         };
       }).toList()
         ..sort(compareEntries);

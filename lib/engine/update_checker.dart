@@ -8,7 +8,7 @@ import 'comic_source_manager.dart';
 import 'library_store.dart';
 import 'showcase_demo.dart';
 
-const String kAppVersion = '0.9.0';
+const String kAppVersion = '1.0.0';
 const String kGithubRepo = 'RyeZhi/RyeYomi';
 const String kLatestReleaseWebUrl =
     'https://github.com/$kGithubRepo/releases/latest';

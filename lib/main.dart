@@ -18,6 +18,9 @@ import 'theme/archive_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Cap decoded image cache to 75 MB / 200 images to prevent RAM bloat & GC jank
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 75 << 20;
+  PaintingBinding.instance.imageCache.maximumSize = 200;
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   final store = await LibraryStore.load();
   unawaited(ComicSourceManager.instance.init());
@@ -32,9 +35,9 @@ class RyeYomiApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
+    return ValueListenableBuilder<int>(
+      valueListenable: store.themeEpoch,
+      builder: (context, _, child) {
         final platformBrightness =
             WidgetsBinding.instance.platformDispatcher.platformBrightness;
         final resolvedBrightness = switch (store.themeMode) {
@@ -60,9 +63,10 @@ class RyeYomiApp extends StatelessWidget {
             Locale('zh', 'CN'),
             Locale('en', 'US'),
           ],
-          home: _MainShell(store: store),
+          home: child,
         );
       },
+      child: _MainShell(store: store),
     );
   }
 }

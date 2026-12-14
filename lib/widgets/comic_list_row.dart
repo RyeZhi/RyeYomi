@@ -90,10 +90,12 @@ class ComicArchiveListRow extends StatelessWidget {
                                 ComicSourceManager.instance
                                         .find(comic.sourceKey)
                                         ?.name ??
-                                    ((comic.isLocal ||
-                                            comic.sourceKey == 'local')
-                                        ? '本地导入'
-                                        : comic.sourceKey),
+                                    (comic.isNovel
+                                        ? '本地小说'
+                                        : (comic.isLocal ||
+                                                comic.sourceKey == 'local')
+                                            ? '本地漫画'
+                                            : comic.sourceKey),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import '../theme/archive_theme.dart';
 import 'comic_models.dart';
 import 'comic_source_manager.dart';
 import 'local_comic_manager.dart';
+import 'local_novel_manager.dart';
 
 class LibraryStore extends ChangeNotifier {
   LibraryStore._(this._prefs);
@@ -36,6 +38,21 @@ class LibraryStore extends ChangeNotifier {
   static const _kLocalSortMode = 'wc_local_sort_mode_v1';
   static const _kTotalPagesRead = 'wc_total_pages_read_v1';
 
+  // Novel reader preferences
+  static const _kNovelFontSize = 'wc_novel_font_size_v1';
+  static const _kNovelLineHeight = 'wc_novel_line_height_v1';
+  static const _kNovelParaSpacing = 'wc_novel_para_spacing_v1';
+  static const _kNovelHorizontalPad = 'wc_novel_hpad_v1';
+  static const _kNovelIndent = 'wc_novel_indent_v1';
+  static const _kNovelPaperTheme = 'wc_novel_paper_theme_v1';
+  static const _kNovelScrollMode = 'wc_novel_scroll_mode_v1';
+  static const _kNovelAutoScrollSpeed = 'wc_novel_autoscroll_speed_v1';
+  static const _kNovelTtsRate = 'wc_novel_tts_rate_v1';
+  static const _kNovelTtsEngine = 'wc_novel_tts_engine_v1';
+  static const _kNovelTtsVoice = 'wc_novel_tts_voice_v1';
+  static const _kNovelCustomFontPath = 'wc_novel_font_path_v1';
+  static const _kNovelCustomFontName = 'wc_novel_font_name_v1';
+
   // Reader menu preferences
   static const _kReaderOrientation = 'wc_reader_orientation';
   static const _kReaderScale = 'wc_reader_scale';
@@ -54,6 +71,12 @@ class LibraryStore extends ChangeNotifier {
   final Map<String, ShelfRecord> _shelf = {};
   final Map<String, ShelfRecord> _history = {};
   final List<ComicBookmark> _bookmarks = [];
+
+  /// Fires ONLY when global [themeMode] or [palette] changes so [MaterialApp]
+  /// is never rebuilt on page turns or progress updates.
+  final ValueNotifier<int> themeEpoch = ValueNotifier<int>(0);
+  Timer? _shelfSaveDebounce;
+  Timer? _historySaveDebounce;
 
   ThemeMode _themeMode = ThemeMode.system;
   PalettePreset _palette = PalettePreset.monochrome;
@@ -75,6 +98,22 @@ class LibraryStore extends ChangeNotifier {
   String _shelfSortMode = 'recent';
   String _localSortMode = 'recent';
   int _totalPagesRead = 0;
+
+  double _novelFontSize = 18.0;
+  double _novelLineHeight = 1.75;
+  double _novelParagraphSpacing = 12.0;
+  double _novelHorizontalPadding = 22.0;
+  bool _novelIndent = true;
+  NovelPaperTheme _novelPaperTheme = NovelPaperTheme.warmPaper;
+  NovelPaperTheme _novelLightPaper = NovelPaperTheme.warmPaper;
+  NovelPaperTheme _novelDarkPaper = NovelPaperTheme.charcoal;
+  bool _novelScrollMode = true;
+  double _novelAutoScrollSpeed = 45.0;
+  double _novelTtsRate = 1.0;
+  String _novelTtsEngine = '';
+  String _novelTtsVoice = '';
+  String _novelCustomFontPath = '';
+  String _novelCustomFontName = '';
 
   ReaderOrientationMode _readerOrientation = ReaderOrientationMode.system;
   ReaderScaleMode _readerScale = ReaderScaleMode.fitWidth;
@@ -105,6 +144,103 @@ class LibraryStore extends ChangeNotifier {
   String get shelfSortMode => _shelfSortMode;
   String get localSortMode => _localSortMode;
   int get totalPagesRead => _totalPagesRead;
+
+  double get novelFontSize => _novelFontSize;
+  double get novelLineHeight => _novelLineHeight;
+  double get novelParagraphSpacing => _novelParagraphSpacing;
+  double get novelHorizontalPadding => _novelHorizontalPadding;
+  bool get novelIndent => _novelIndent;
+  NovelPaperTheme get novelPaperTheme => _novelPaperTheme;
+  NovelPaperTheme get novelLightPaper => _novelLightPaper;
+  NovelPaperTheme get novelDarkPaper => _novelDarkPaper;
+  bool get novelScrollMode => _novelScrollMode;
+  double get novelAutoScrollSpeed => _novelAutoScrollSpeed;
+  double get novelTtsRate => _novelTtsRate;
+  String get novelTtsEngine => _novelTtsEngine;
+  String get novelTtsVoice => _novelTtsVoice;
+  String get novelCustomFontPath => _novelCustomFontPath;
+  String get novelCustomFontName => _novelCustomFontName;
+
+  Future<void> setNovelFontSize(double v) async {
+    _novelFontSize = v.clamp(13.0, 28.0);
+    notifyListeners();
+    await _prefs.setDouble(_kNovelFontSize, _novelFontSize);
+  }
+
+  Future<void> setNovelLineHeight(double v) async {
+    _novelLineHeight = v.clamp(1.3, 2.4);
+    notifyListeners();
+    await _prefs.setDouble(_kNovelLineHeight, _novelLineHeight);
+  }
+
+  Future<void> setNovelParagraphSpacing(double v) async {
+    _novelParagraphSpacing = v.clamp(4.0, 28.0);
+    notifyListeners();
+    await _prefs.setDouble(_kNovelParaSpacing, _novelParagraphSpacing);
+  }
+
+  Future<void> setNovelHorizontalPadding(double v) async {
+    _novelHorizontalPadding = v.clamp(12.0, 40.0);
+    notifyListeners();
+    await _prefs.setDouble(_kNovelHorizontalPad, _novelHorizontalPadding);
+  }
+
+  Future<void> setNovelIndent(bool v) async {
+    _novelIndent = v;
+    notifyListeners();
+    await _prefs.setBool(_kNovelIndent, v);
+  }
+
+  Future<void> setNovelPaperTheme(NovelPaperTheme v) async {
+    _novelPaperTheme = v;
+    if (v.isDark) {
+      _novelDarkPaper = v;
+    } else {
+      _novelLightPaper = v;
+    }
+    notifyListeners();
+    await _prefs.setString(_kNovelPaperTheme, v.name);
+  }
+
+  Future<void> setNovelScrollMode(bool v) async {
+    _novelScrollMode = v;
+    notifyListeners();
+    await _prefs.setBool(_kNovelScrollMode, v);
+  }
+
+  Future<void> setNovelAutoScrollSpeed(double v) async {
+    _novelAutoScrollSpeed = v.clamp(15.0, 150.0);
+    notifyListeners();
+    await _prefs.setDouble(_kNovelAutoScrollSpeed, _novelAutoScrollSpeed);
+  }
+
+  Future<void> setNovelTtsRate(double v) async {
+    _novelTtsRate = v.clamp(0.5, 2.5);
+    notifyListeners();
+    await _prefs.setDouble(_kNovelTtsRate, _novelTtsRate);
+  }
+
+  Future<void> setNovelTtsEngine(String engine) async {
+    _novelTtsEngine = engine;
+    _novelTtsVoice = '';
+    notifyListeners();
+    await _prefs.setString(_kNovelTtsEngine, engine);
+    await _prefs.setString(_kNovelTtsVoice, '');
+  }
+
+  Future<void> setNovelTtsVoice(String voice) async {
+    _novelTtsVoice = voice;
+    notifyListeners();
+    await _prefs.setString(_kNovelTtsVoice, voice);
+  }
+
+  Future<void> setNovelCustomFont(String path, String name) async {
+    _novelCustomFontPath = path;
+    _novelCustomFontName = name;
+    notifyListeners();
+    await _prefs.setString(_kNovelCustomFontPath, path);
+    await _prefs.setString(_kNovelCustomFontName, name);
+  }
 
   Future<void> setShelfSortMode(String mode) async {
     if (_shelfSortMode == mode) return;
@@ -412,6 +548,29 @@ class LibraryStore extends ChangeNotifier {
     _shelfSortMode = _prefs.getString(_kShelfSortMode) ?? 'recent';
     _localSortMode = _prefs.getString(_kLocalSortMode) ?? 'recent';
     _totalPagesRead = _prefs.getInt(_kTotalPagesRead) ?? 0;
+
+    _novelFontSize = (_prefs.getDouble(_kNovelFontSize) ?? 18.0).clamp(13.0, 28.0);
+    _novelLineHeight = (_prefs.getDouble(_kNovelLineHeight) ?? 1.75).clamp(1.3, 2.4);
+    _novelParagraphSpacing =
+        (_prefs.getDouble(_kNovelParaSpacing) ?? 12.0).clamp(4.0, 28.0);
+    _novelHorizontalPadding =
+        (_prefs.getDouble(_kNovelHorizontalPad) ?? 22.0).clamp(12.0, 40.0);
+    _novelIndent = _prefs.getBool(_kNovelIndent) ?? true;
+    final nTheme = _prefs.getString(_kNovelPaperTheme);
+    if (nTheme != null) {
+      _novelPaperTheme = NovelPaperTheme.values.firstWhere(
+        (t) => t.name == nTheme,
+        orElse: () => NovelPaperTheme.warmPaper,
+      );
+    }
+    _novelScrollMode = _prefs.getBool(_kNovelScrollMode) ?? true;
+    _novelAutoScrollSpeed =
+        (_prefs.getDouble(_kNovelAutoScrollSpeed) ?? 45.0).clamp(15.0, 150.0);
+    _novelTtsRate = (_prefs.getDouble(_kNovelTtsRate) ?? 1.0).clamp(0.5, 2.5);
+    _novelTtsEngine = _prefs.getString(_kNovelTtsEngine) ?? '';
+    _novelTtsVoice = _prefs.getString(_kNovelTtsVoice) ?? '';
+    _novelCustomFontPath = _prefs.getString(_kNovelCustomFontPath) ?? '';
+    _novelCustomFontName = _prefs.getString(_kNovelCustomFontName) ?? '';
     WenkuHaptics.enabled = _hapticsEnabled;
 
     final oriName = _prefs.getString(_kReaderOrientation);
@@ -503,13 +662,31 @@ class LibraryStore extends ChangeNotifier {
   }
 
   Future<void> _saveShelf() async {
+    _shelfSaveDebounce?.cancel();
     final encoded = jsonEncode(_shelf.values.map((e) => e.toJson()).toList());
     await _prefs.setString(_kShelfKey, encoded);
   }
 
+  void _scheduleSaveShelf() {
+    _shelfSaveDebounce?.cancel();
+    _shelfSaveDebounce = Timer(const Duration(milliseconds: 400), () {
+      final encoded = jsonEncode(_shelf.values.map((e) => e.toJson()).toList());
+      _prefs.setString(_kShelfKey, encoded);
+    });
+  }
+
   Future<void> _saveHistory() async {
+    _historySaveDebounce?.cancel();
     final encoded = jsonEncode(_history.values.map((e) => e.toJson()).toList());
     await _prefs.setString(_kHistoryKey, encoded);
+  }
+
+  void _scheduleSaveHistory() {
+    _historySaveDebounce?.cancel();
+    _historySaveDebounce = Timer(const Duration(milliseconds: 400), () {
+      final encoded = jsonEncode(_history.values.map((e) => e.toJson()).toList());
+      _prefs.setString(_kHistoryKey, encoded);
+    });
   }
 
   Future<void> _saveBookmarks() async {
@@ -530,7 +707,11 @@ class LibraryStore extends ChangeNotifier {
     if (_shelf.containsKey(key)) {
       final existing = _shelf.remove(key);
       if (existing != null && existing.comic.isLocal) {
-        await LocalComicManager.instance.deleteLocalComic(existing.comic.id);
+        if (existing.comic.isNovel) {
+          await LocalNovelManager.instance.deleteNovel(existing.comic.id);
+        } else {
+          await LocalComicManager.instance.deleteLocalComic(existing.comic.id);
+        }
         _history.remove(key);
         _bookmarks.removeWhere((b) => b.comic.uniqueKey == key);
         await _saveHistory();
@@ -581,9 +762,9 @@ class LibraryStore extends ChangeNotifier {
       _shelf[key] = updated;
     }
     notifyListeners();
-    await _saveHistory();
+    _scheduleSaveHistory();
     if (prevShelf != null) {
-      await _saveShelf();
+      _scheduleSaveShelf();
     }
   }
 
@@ -645,12 +826,14 @@ class LibraryStore extends ChangeNotifier {
 
   Future<void> setThemeMode(ThemeMode mode) async {
     _themeMode = mode;
+    themeEpoch.value++;
     notifyListeners();
     await _prefs.setInt(_kThemeMode, mode.index);
   }
 
   Future<void> setPalette(PalettePreset preset) async {
     _palette = preset;
+    themeEpoch.value++;
     notifyListeners();
     await _prefs.setString(_kPalette, preset.name);
   }

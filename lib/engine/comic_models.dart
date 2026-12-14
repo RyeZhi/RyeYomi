@@ -7,6 +7,21 @@ enum ComicReadingMode {
   final String label;
 }
 
+enum NovelPaperTheme {
+  warmPaper('暖纸', 0xFFF4F3EF, 0xFF181818, 0xFF6E736C),
+  parchment('羊皮纸', 0xFFF3EAD8, 0xFF2B241A, 0xFF7D6F5B),
+  charcoal('暖炭', 0xFF191919, 0xFFF2F2F2, 0xFFA8A8A8),
+  pureBlack('纯黑', 0xFF000000, 0xFFE6E6E6, 0xFF8E8E8E);
+
+  const NovelPaperTheme(this.label, this.bgHex, this.fgHex, this.mutedHex);
+  final String label;
+  final int bgHex;
+  final int fgHex;
+  final int mutedHex;
+
+  bool get isDark => this == charcoal || this == pureBlack;
+}
+
 enum ReaderOrientationMode {
   system('跟随系统'),
   portrait('竖屏'),
@@ -106,6 +121,7 @@ class ComicSummary {
   final bool isLocal;
 
   String get uniqueKey => '$sourceKey::$id';
+  bool get isNovel => sourceKey == 'local_novel';
 
   Map<String, dynamic> toJson() => {
         'id': id,

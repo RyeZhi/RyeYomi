@@ -6,9 +6,12 @@ import android.content.Intent
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.KeyEvent
 import android.view.WindowManager
 import java.io.File
+import java.util.Locale
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -25,6 +28,78 @@ class MainActivity : FlutterActivity() {
     private var pendingBackupResult: MethodChannel.Result? = null
     private var pendingBinarySourcePath: String? = null
     private var pendingBinaryResult: MethodChannel.Result? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady: Boolean = false
+    private var ttsEngineName: String? = null
+    private var ttsVoiceName: String? = null
+    private var pendingTtsAction: (() -> Unit)? = null
+
+    private fun ensureTts(engine: String? = ttsEngineName, onReady: () -> Unit) {
+        val wantEngine = engine?.takeIf { it.isNotBlank() }
+        if (tts != null && ttsReady && wantEngine == ttsEngineName) {
+            onReady()
+            return
+        }
+        if (tts != null && wantEngine != ttsEngineName) {
+            tts?.stop()
+            tts?.shutdown()
+            tts = null
+            ttsReady = false
+        }
+        ttsEngineName = wantEngine
+        pendingTtsAction = onReady
+        if (tts != null) return
+        val listener = TextToSpeech.OnInitListener { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true
+                tts?.language = Locale.SIMPLIFIED_CHINESE
+                applySelectedVoice(ttsVoiceName)
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {
+                        runOnUiThread {
+                            readerChannel?.invokeMethod("onTtsDone", utteranceId ?: "")
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        runOnUiThread {
+                            readerChannel?.invokeMethod("onTtsError", utteranceId ?: "")
+                        }
+                    }
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        runOnUiThread {
+                            readerChannel?.invokeMethod("onTtsError", utteranceId ?: "")
+                        }
+                    }
+                })
+                val action = pendingTtsAction
+                pendingTtsAction = null
+                runOnUiThread { action?.invoke() }
+            } else {
+                pendingTtsAction = null
+                runOnUiThread {
+                    readerChannel?.invokeMethod("onTtsError", "INIT_FAILED")
+                }
+            }
+        }
+        tts = if (wantEngine != null) {
+            TextToSpeech(this, listener, wantEngine)
+        } else {
+            TextToSpeech(this, listener)
+        }
+    }
+
+    private fun applySelectedVoice(voiceName: String?) {
+        ttsVoiceName = voiceName?.takeIf { it.isNotBlank() }
+        val target = ttsVoiceName ?: return
+        try {
+            val match = tts?.voices?.firstOrNull { it.name == target }
+            if (match != null) {
+                tts?.voice = match
+            }
+        } catch (_: Exception) {}
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,6 +208,65 @@ class MainActivity : FlutterActivity() {
                         result.error("SAF_UNAVAILABLE", e.message, null)
                     }
                 }
+                "ttsSpeak" -> {
+                    val args = call.arguments as? Map<*, *>
+                    val text = args?.get("text")?.toString() ?: ""
+                    val rate = (args?.get("rate") as? Double)?.toFloat() ?: 1.0f
+                    val utteranceId = args?.get("utteranceId")?.toString() ?: "u"
+                    val engine = args?.get("engine")?.toString()
+                    val voice = args?.get("voice")?.toString()
+                    if (text.isBlank()) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    ensureTts(engine) {
+                        if (voice != null && voice.isNotBlank()) {
+                            applySelectedVoice(voice)
+                        }
+                        tts?.setSpeechRate(rate.coerceIn(0.5f, 2.5f))
+                        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                    }
+                    result.success(true)
+                }
+                "ttsStop" -> {
+                    pendingTtsAction = null
+                    tts?.stop()
+                    result.success(null)
+                }
+                "ttsGetEnginesAndVoices" -> {
+                    val engine = (call.arguments as? String)?.takeIf { it.isNotBlank() }
+                    ensureTts(engine) {
+                        val engines = tts?.engines?.map {
+                            mapOf("name" to it.name, "label" to it.label)
+                        } ?: emptyList()
+                        val defaultEngine = tts?.defaultEngine ?: ""
+                        val voices = try {
+                            (tts?.voices ?: emptySet())
+                                .filter { !it.isNetworkConnectionRequired || it.locale.language == "zh" }
+                                .sortedWith(
+                                    compareByDescending<android.speech.tts.Voice> {
+                                        it.locale.language == "zh"
+                                    }.thenBy { it.name },
+                                )
+                                .take(40)
+                                .map {
+                                    mapOf(
+                                        "name" to it.name,
+                                        "locale" to it.locale.toLanguageTag(),
+                                    )
+                                }
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                        result.success(
+                            mapOf(
+                                "defaultEngine" to defaultEngine,
+                                "engines" to engines,
+                                "voices" to voices,
+                            ),
+                        )
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -182,6 +316,14 @@ class MainActivity : FlutterActivity() {
                 res.error("WRITE_FAILED", e.message, null)
             }
         }
+    }
+
+    override fun onDestroy() {
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+        ttsReady = false
+        super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

@@ -94,6 +94,38 @@ class LocalComicManager {
     }
   }
 
+  /// Losslessly packages a local imported comic directory into a standard `.zip` file.
+  Future<File> buildZipArchive(String pagesDirPath, String title) async {
+    final dir = Directory(pagesDirPath);
+    if (!await dir.exists()) {
+      throw Exception('找不到本地漫画页面目录');
+    }
+    final files = dir
+        .listSync()
+        .whereType<File>()
+        .where((f) => _isImagePath(f.path))
+        .toList()
+      ..sort((a, b) => naturalCompare(p.basename(a.path), p.basename(b.path)));
+    if (files.isEmpty) {
+      throw Exception('本地漫画目录内无图片文件');
+    }
+    final tmpDir = await getTemporaryDirectory();
+    final safeName = title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
+    final outPath = p.join(
+      tmpDir.path,
+      '${safeName.isEmpty ? 'comic' : safeName}_${DateTime.now().millisecondsSinceEpoch}.zip',
+    );
+    final encoder = ZipFileEncoder()..create(outPath, level: 0);
+    try {
+      for (final f in files) {
+        await encoder.addFile(f, p.basename(f.path));
+      }
+    } finally {
+      encoder.close();
+    }
+    return File(outPath);
+  }
+
   bool _isImagePath(String filePath) {
     final name = p.basename(filePath);
     if (name.startsWith('._') || filePath.contains('__MACOSX')) return false;

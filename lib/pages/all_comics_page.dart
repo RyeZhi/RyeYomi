@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,6 +7,8 @@ import '../engine/comic_models.dart';
 import '../engine/comic_source_manager.dart';
 import '../engine/download_manager.dart';
 import '../engine/library_store.dart';
+import '../engine/local_comic_manager.dart';
+import '../engine/local_novel_manager.dart';
 import '../engine/source_migrator.dart';
 import '../theme/archive_theme.dart';
 import '../widgets/comic_cover_card.dart';
@@ -136,7 +140,8 @@ class _AllComicsSubPageState extends State<AllComicsSubPage> {
   }
 
   String _sourceLabel(String sourceKey) {
-    if (sourceKey == 'local') return '本地导入';
+    if (sourceKey == 'local_novel') return '本地小说';
+    if (sourceKey == 'local') return '本地漫画';
     return ComicSourceManager.instance.find(sourceKey)?.name ?? sourceKey;
   }
 
@@ -305,45 +310,225 @@ class _AllComicsSubPageState extends State<AllComicsSubPage> {
     }
   }
 
-  Future<void> _batchExportCbzSelected() async {
-    final downloaded = _selectedEntries
-        .where((e) => e.isDownloadedLocal)
-        .toList();
-    if (downloaded.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请至少选择一本「离线下载」的漫画进行导出')),
-      );
-      return;
-    }
+  Future<void> _batchExportSelected() async {
+    final exportable = _selectedEntries;
+    if (exportable.isEmpty) return;
     WenkuHaptics.tap();
+
+    final comicCount = exportable.where((e) => !e.comic.isNovel).length;
+    final novelCount = exportable.where((e) => e.comic.isNovel).length;
+    var comicFmt = 'zip'; // 'zip' | 'cbz'
+    var novelFmt = 'epub'; // 'epub' | 'txt' | 'md'
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final scheme = Theme.of(ctx).colorScheme;
+          final hairline = ArchiveDesign.hairlineOf(ctx);
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 34,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: hairline,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text('EXPORT / FORMAT', style: ArchiveDesign.codeStyle(ctx)),
+                  const SizedBox(height: 5),
+                  Text(
+                    '选择导出格式（共 ${exportable.length} 本）',
+                    style: ArchiveDesign.headingStyle(ctx, size: 19),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(height: 0.7, color: hairline),
+                  const SizedBox(height: 14),
+                  if (comicCount > 0) ...[
+                    Text(
+                      '漫画导出格式（$comicCount 本）',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ArchiveFilterChip(
+                          label: '.zip（通用压缩包）',
+                          selected: comicFmt == 'zip',
+                          onTap: () {
+                            WenkuHaptics.tap();
+                            setSheet(() => comicFmt = 'zip');
+                          },
+                        ),
+                        ArchiveFilterChip(
+                          label: '.cbz（漫画归档）',
+                          selected: comicFmt == 'cbz',
+                          onTap: () {
+                            WenkuHaptics.tap();
+                            setSheet(() => comicFmt = 'cbz');
+                          },
+                        ),
+                      ],
+                    ),
+                    if (novelCount > 0) const SizedBox(height: 16),
+                  ],
+                  if (novelCount > 0) ...[
+                    Text(
+                      '小说导出格式（$novelCount 本）',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ArchiveFilterChip(
+                          label: '.epub（电子书）',
+                          selected: novelFmt == 'epub',
+                          onTap: () {
+                            WenkuHaptics.tap();
+                            setSheet(() => novelFmt = 'epub');
+                          },
+                        ),
+                        ArchiveFilterChip(
+                          label: '.txt（纯文本）',
+                          selected: novelFmt == 'txt',
+                          onTap: () {
+                            WenkuHaptics.tap();
+                            setSheet(() => novelFmt = 'txt');
+                          },
+                        ),
+                        ArchiveFilterChip(
+                          label: '.md（Markdown）',
+                          selected: novelFmt == 'md',
+                          onTap: () {
+                            WenkuHaptics.tap();
+                            setSheet(() => novelFmt = 'md');
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('取消'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: Text('开始导出（${exportable.length} 本）'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
     var exported = 0;
     try {
-      for (final entry in downloaded) {
-        final tmpFile = await DownloadManager.instance.buildCbzArchive(
-          entry.comic.sourceKey,
-          entry.comic.id,
-        );
+      for (final entry in exportable) {
         final safeName = entry.comic.title
             .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
             .trim();
-        final saved = await _nativeChannel.invokeMethod<bool>(
-          'exportBinaryFile',
-          {
-            'fileName': '${safeName.isEmpty ? 'comic' : safeName}.cbz',
-            'sourcePath': tmpFile.path,
-            'mimeType': 'application/vnd.comicbook+zip',
-          },
-        );
-        if (tmpFile.existsSync()) {
-          await tmpFile.delete();
+        final baseName = safeName.isEmpty ? 'book' : safeName;
+        if (entry.comic.isNovel) {
+          final dirPath =
+              widget.store.recordFor(entry.comic.uniqueKey)?.localArchivePath ??
+                  '';
+          if (dirPath.isEmpty) continue;
+          final File tmpFile;
+          final String mime;
+          if (novelFmt == 'txt') {
+            tmpFile = await LocalNovelManager.instance.exportNovelAsTxt(dirPath);
+            mime = 'text/plain';
+          } else if (novelFmt == 'md') {
+            tmpFile =
+                await LocalNovelManager.instance.exportNovelAsMarkdown(dirPath);
+            mime = 'text/markdown';
+          } else {
+            tmpFile =
+                await LocalNovelManager.instance.exportNovelAsEpub(dirPath);
+            mime = 'application/epub+zip';
+          }
+          final saved = await _nativeChannel.invokeMethod<bool>(
+            'exportBinaryFile',
+            {
+              'fileName': '$baseName.$novelFmt',
+              'sourcePath': tmpFile.path,
+              'mimeType': mime,
+            },
+          );
+          if (tmpFile.existsSync()) await tmpFile.delete();
+          if (saved == true) exported++;
+        } else {
+          final File tmpFile;
+          if (entry.isDownloadedLocal) {
+            tmpFile = await DownloadManager.instance.buildCbzArchive(
+              entry.comic.sourceKey,
+              entry.comic.id,
+            );
+          } else {
+            final dirPath = widget.store
+                    .recordFor(entry.comic.uniqueKey)
+                    ?.localArchivePath ??
+                '';
+            if (dirPath.isEmpty) continue;
+            tmpFile = await LocalComicManager.instance
+                .buildZipArchive(dirPath, entry.comic.title);
+          }
+          final mime = comicFmt == 'cbz'
+              ? 'application/vnd.comicbook+zip'
+              : 'application/zip';
+          final saved = await _nativeChannel.invokeMethod<bool>(
+            'exportBinaryFile',
+            {
+              'fileName': '$baseName.$comicFmt',
+              'sourcePath': tmpFile.path,
+              'mimeType': mime,
+            },
+          );
+          if (tmpFile.existsSync()) await tmpFile.delete();
+          if (saved == true) exported++;
         }
-        if (saved == true) exported++;
       }
       if (mounted) {
         messenger.showSnackBar(
-          SnackBar(content: Text('已完成 CBZ 导出：$exported / ${downloaded.length} 本')),
+          SnackBar(
+              content: Text('已完成导出：$exported / ${exportable.length} 本')),
         );
       }
     } catch (e) {
@@ -622,8 +807,7 @@ class _AllComicsSubPageState extends State<AllComicsSubPage> {
     final selectedCount = _selectedEntries.length;
     final allPinned = selectedCount > 0 &&
         _selectedEntries.every((e) => _isPinned(e.comic.uniqueKey));
-    final hasDownloaded =
-        _selectedEntries.any((e) => e.isDownloadedLocal);
+    final hasExportable = selectedCount > 0;
 
     return Container(
       decoration: BoxDecoration(
@@ -711,13 +895,13 @@ class _AllComicsSubPageState extends State<AllComicsSubPage> {
                     ),
                   ],
                   if (widget.manageScope == AllComicsManageScope.local) ...[
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: _ManageActionButton(
-                        icon: Icons.archive_outlined,
-                        label: _busy ? '导出中' : '导出CBZ',
-                        enabled: hasDownloaded && !_busy,
-                        onTap: _batchExportCbzSelected,
+                        icon: Icons.ios_share_rounded,
+                        label: _busy ? '导出中' : '导出',
+                        enabled: hasExportable && !_busy,
+                        onTap: _batchExportSelected,
                       ),
                     ),
                   ],
@@ -1194,26 +1378,25 @@ class _ManageActionButton extends StatelessWidget {
       onTap: enabled ? onTap : null,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 15, color: fg),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
-                ),
+            Icon(icon, size: 17, color: fg),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: fg,
               ),
             ),
           ],

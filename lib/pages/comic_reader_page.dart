@@ -320,18 +320,18 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     final delta = newH - oldH;
     _pageHeights[idx] = newH;
     if (shouldAnchor) {
+      // Synchronously correct scroll pixels BEFORE setState so the very same
+      // frame lays out at the anchored offset — zero 1-frame jump or multi-image
+      // callback jitter when resuming mid-chapter.
+      final pos = _webtoonController.position;
+      final corrected = (pos.pixels + delta).clamp(
+        0.0,
+        pos.maxScrollExtent + (delta > 0 ? delta : 0.0),
+      );
       _suppressScrollSync = true;
-      final nextOffset = (_webtoonController.offset + delta)
-          .clamp(0.0, _webtoonController.position.maxScrollExtent + delta.abs());
+      pos.correctPixels(corrected);
       setState(() {});
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _webtoonController.hasClients) {
-          final clamped = nextOffset.clamp(
-            0.0,
-            _webtoonController.position.maxScrollExtent,
-          );
-          _webtoonController.jumpTo(clamped);
-        }
         _suppressScrollSync = false;
       });
     } else {
