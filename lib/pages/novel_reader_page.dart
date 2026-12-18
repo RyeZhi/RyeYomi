@@ -2500,6 +2500,26 @@ class _NovelReaderPageState extends State<NovelReaderPage>
                     ),
                     ),
 
+                  // Bottom system-gesture guard strip: absorbs touches starting
+                  // in the Android Home/Recents/app-switch gesture bar zone.
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: MediaQuery.systemGestureInsetsOf(context)
+                        .bottom
+                        .clamp(32.0, 56.0),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onVerticalDragStart: (_) {},
+                      onVerticalDragUpdate: (_) {},
+                      onVerticalDragEnd: (_) {},
+                      onHorizontalDragStart: (_) {},
+                      onHorizontalDragUpdate: (_) {},
+                      onHorizontalDragEnd: (_) {},
+                    ),
+                  ),
+
                   // Bottom status bar with GLOBAL page count & percentage
                   if (!_loading && _error == null && !_chromeVisible)
                     Positioned(

@@ -1120,6 +1120,27 @@ class _ComicReaderPageState extends State<ComicReaderPage>
           fit: StackFit.expand,
           children: [
             _buildContent(),
+            // Bottom system-gesture guard strip: absorbs touches starting in
+            // the Android Home/Recents/app-switch gesture bar zone so swiping
+            // up to Home/Recents or sideways along the pill never drags/flips
+            // the comic underneath.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: MediaQuery.systemGestureInsetsOf(context)
+                  .bottom
+                  .clamp(32.0, 56.0),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragStart: (_) {},
+                onVerticalDragUpdate: (_) {},
+                onVerticalDragEnd: (_) {},
+                onHorizontalDragStart: (_) {},
+                onHorizontalDragUpdate: (_) {},
+                onHorizontalDragEnd: (_) {},
+              ),
+            ),
             // Subtle bottom-right status badge (progress + clock + battery)
             if (showStatusBadge)
               Positioned(
