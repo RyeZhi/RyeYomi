@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -63,10 +64,73 @@ class RyeYomiApp extends StatelessWidget {
             Locale('zh', 'CN'),
             Locale('en', 'US'),
           ],
+          builder: (context, appChild) => _SystemEdgeGestureGuard(
+            child: appChild ?? const SizedBox.shrink(),
+          ),
           home: child,
         );
       },
       child: _MainShell(store: store),
+    );
+  }
+}
+
+/// Global top & bottom system-edge gesture guard:
+/// Absorbs pointer drags starting strictly inside the Android top notification
+/// shade edge and bottom Home / Recents / quick-switch gesture pill edge so
+/// system swipes never accidentally scroll or flip any page in the app.
+class _SystemEdgeGestureGuard extends StatelessWidget {
+  const _SystemEdgeGestureGuard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final viewPadding = MediaQuery.viewPaddingOf(context);
+    final gestureInsets = MediaQuery.systemGestureInsetsOf(context);
+
+    final topGuard = viewPadding.top > 0
+        ? viewPadding.top.clamp(20.0, 44.0)
+        : math.max(gestureInsets.top, 22.0).clamp(22.0, 32.0);
+    final bottomGuard = viewPadding.bottom > 0
+        ? math.max(viewPadding.bottom, gestureInsets.bottom).clamp(24.0, 36.0)
+        : math.max(gestureInsets.bottom, 32.0).clamp(32.0, 44.0);
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: topGuard,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragStart: (_) {},
+            onVerticalDragUpdate: (_) {},
+            onVerticalDragEnd: (_) {},
+            onHorizontalDragStart: (_) {},
+            onHorizontalDragUpdate: (_) {},
+            onHorizontalDragEnd: (_) {},
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: bottomGuard,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragStart: (_) {},
+            onVerticalDragUpdate: (_) {},
+            onVerticalDragEnd: (_) {},
+            onHorizontalDragStart: (_) {},
+            onHorizontalDragUpdate: (_) {},
+            onHorizontalDragEnd: (_) {},
+          ),
+        ),
+      ],
     );
   }
 }

@@ -105,11 +105,13 @@ class LocalPageState extends State<LocalPage> {
   @override
   void initState() {
     super.initState();
+    widget.store.addListener(_onDownloadsChanged);
     DownloadManager.instance.addListener(_onDownloadsChanged);
   }
 
   @override
   void dispose() {
+    widget.store.removeListener(_onDownloadsChanged);
     DownloadManager.instance.removeListener(_onDownloadsChanged);
     _searchCtrl.dispose();
     _searchFocus.dispose();

@@ -77,10 +77,21 @@ class ShelfPageState extends State<ShelfPage> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_onStoreChanged);
+  }
+
+  @override
   void dispose() {
+    widget.store.removeListener(_onStoreChanged);
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
   }
 
   void _openComic(ComicSummary comic, {String heroPrefix = 'shelf'}) {
