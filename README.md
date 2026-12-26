@@ -12,6 +12,9 @@
   <a href="https://github.com/RyeZhi/RyeYomi/releases/latest">
     <img alt="Release" src="https://img.shields.io/badge/Release-v1.0.5-191919?style=flat-square" />
   </a>
+  <a href="CHANGELOG.md">
+    <img alt="Changelog" src="https://img.shields.io/badge/Changelog-历史更新日志-5A554E?style=flat-square" />
+  </a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-2B3A42?style=flat-square" />
   <img alt="Flutter" src="https://img.shields.io/badge/Flutter-3.x-3D5A80?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-4A5859?style=flat-square" />
