@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/RyeZhi/RyeYomi/releases/latest">
-    <img alt="Release" src="https://img.shields.io/badge/Release-v1.0.0-191919?style=flat-square" />
+    <img alt="Release" src="https://img.shields.io/badge/Release-v1.0.5-191919?style=flat-square" />
   </a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-2B3A42?style=flat-square" />
   <img alt="Flutter" src="https://img.shields.io/badge/Flutter-3.x-3D5A80?style=flat-square" />
@@ -96,7 +96,6 @@ flutter build apk --release --target-platform android-arm64 --dart-define=RYEYOM
 
 - [mikufoxxx/Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) (GPL-3.0) — 整体审美设计、排版规范、折纸动效参考及 3D 立体书架组件来源
 - [venera-app/venera](https://github.com/venera-app/venera) & `flutter_qjs` (GPL-3.0) — `.js` 漫画源协议规范与 `init.js` 运行时生态
-- [handahao666-boop/venera_comic_source](https://github.com/handahao666-boop/venera_comic_source) — 社区漫画源脚本生态参考
 - Flutter / Dio / Archive / PointyCastle 等优秀开源基础库
 
 ---
@@ -104,3 +103,6 @@ flutter build apk --release --target-platform android-arm64 --dart-define=RYEYOM
 ## 开源协议
 
 本项目基于 **[GNU General Public License v3.0](LICENSE)** 协议开源。
+
+<br />
+<sub>* 注：应用本体默认不内置任何漫画源与仓库地址；如需自行体验标准索引格式或查找自用公开源索引，可按需前往 <a href="https://github.com/RyeZhi/RyeSources">RyeSources</a> 查看。</sub>

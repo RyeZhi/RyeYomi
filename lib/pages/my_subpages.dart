@@ -228,27 +228,6 @@ class _ComicSourcesSubPageState extends State<ComicSourcesSubPage> {
                 border: OutlineInputBorder(),
               ),
             ),
-            if (!kShowcaseMode) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ActionChip(
-                    label: const Text('社区修复源库'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () =>
-                        ctrl.text = ComicSourceManager.defaultIndexUrl,
-                  ),
-                  ActionChip(
-                    label: const Text('Venera 官方库'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () =>
-                        ctrl.text = ComicSourceManager.officialIndexUrl,
-                  ),
-                ],
-              ),
-            ],
           ],
         ),
         actions: [
@@ -2182,12 +2161,6 @@ class _AboutSubPageState extends State<AboutSubPage> {
                   author: 'venera-app',
                   license: 'GPL-3.0',
                   note: 'JS 漫画源协议规范与运行时支持',
-                ),
-                Divider(height: 1, color: ArchiveDesign.hairlineOf(context)),
-                _CreditRow(
-                  name: 'venera_comic_source',
-                  author: 'handahao666-boop',
-                  note: '社区漫画源脚本生态参考',
                 ),
                 Divider(height: 1, color: ArchiveDesign.hairlineOf(context)),
                 _CreditRow(

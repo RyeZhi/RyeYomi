@@ -33,12 +33,9 @@ class ComicSourceManager extends ChangeNotifier {
   ComicSourceManager._();
   static final ComicSourceManager instance = ComicSourceManager._();
 
-  static const String defaultIndexUrl =
-      'https://raw.githubusercontent.com/handahao666-boop/venera_comic_source/main/index.json';
-  static const String officialIndexUrl =
-      'https://raw.githubusercontent.com/venera-app/venera-configs/main/index.json';
   static const String _kSourceOrderKey = 'wc_source_order_v1';
   static const String _kLastSourceKey = 'wc_last_source_key_v1';
+  static const String _kLastIndexUrlKey = 'wc_last_index_url_v1';
 
   final List<ComicSourceMeta> _sources = [];
   List<ComicSourceMeta> get sources => List.unmodifiable(_sources);
@@ -53,7 +50,7 @@ class ComicSourceManager extends ChangeNotifier {
   Map<String, RemoteSourceIndexItem> get availableUpdates =>
       Map.unmodifiable(_availableUpdates);
 
-  String _lastIndexUrl = kShowcaseMode ? '' : defaultIndexUrl;
+  String _lastIndexUrl = '';
   String get lastIndexUrl => _lastIndexUrl;
 
   /// Returns true if [ver1] > [ver2] (exact Venera SemVer comparison).
@@ -123,6 +120,7 @@ class ComicSourceManager extends ChangeNotifier {
 
     final prefs = await SharedPreferences.getInstance();
     _lastUsedSourceKey = prefs.getString(_kLastSourceKey);
+    _lastIndexUrl = prefs.getString(_kLastIndexUrlKey) ?? '';
 
     if (kShowcaseMode) {
       // Showcase / screenshot build: seed offline DemoArchiveSource if empty
@@ -316,12 +314,17 @@ class ComicSourceManager extends ChangeNotifier {
     return installFromCode(resp.data!, suggestedFileName: name);
   }
 
-  Future<List<RemoteSourceIndexItem>> fetchRemoteIndex([
-    String indexUrl = defaultIndexUrl,
-  ]) async {
+  Future<List<RemoteSourceIndexItem>> fetchRemoteIndex(
+    String indexUrl,
+  ) async {
     await ComicJsEngine.instance.ensureInit();
     final trimmed = indexUrl.trim();
+    if (trimmed.isEmpty) {
+      throw Exception('请输入源索引仓库地址');
+    }
     _lastIndexUrl = trimmed;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kLastIndexUrlKey, trimmed);
     final resp = await ComicJsEngine.instance.dio.get<String>(
       trimmed,
       options: Options(responseType: ResponseType.plain),
@@ -363,8 +366,9 @@ class ComicSourceManager extends ChangeNotifier {
     final urls = <String>{
       if (indexUrls != null) ...indexUrls,
       _lastIndexUrl,
-      if (!kShowcaseMode) defaultIndexUrl,
-      if (!kShowcaseMode) officialIndexUrl,
+      for (final s in _sources)
+        if (s.url.startsWith('http://') || s.url.startsWith('https://'))
+          Uri.parse(s.url).resolve('index.json').toString(),
     }.where((u) => u.trim().isNotEmpty).toList();
 
     final latestByKey = <String, RemoteSourceIndexItem>{};
